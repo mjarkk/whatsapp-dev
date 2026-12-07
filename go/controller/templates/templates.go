@@ -5,8 +5,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	. "github.com/mjarkk/whatsapp-dev/go/db"
+	"github.com/mjarkk/whatsapp-dev/go/lib/webhook"
 	"github.com/mjarkk/whatsapp-dev/go/models"
-	"gorm.io/gorm"
 )
 
 func Index(c *fiber.Ctx) error {
@@ -114,22 +114,55 @@ func Delete(c *fiber.Ctx) error {
 		return err
 	}
 
-	err = DB.Transaction(func(tx *gorm.DB) error {
-		err := tx.Where("template_id = ?", id).Delete(&models.TemplateCustomButton{}).Error
-		if err != nil {
-			return err
-		}
-
-		err = tx.Delete(&template).Error
-		if err != nil {
-			return err
-		}
-
-		return nil
-	})
+	err = models.DeleteTemplate(template.ID)
 	if err != nil {
 		return err
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func SetStatus(c *fiber.Ctx) error {
+	id, err := c.ParamsInt("id")
+	if err != nil {
+		return err
+	}
+	request := struct {
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	}{}
+	err = c.BodyParser(&request)
+	if err != nil {
+		return err
+	}
+
+	template := models.Template{}
+	err = DB.Preload("TemplateCustomButtons").First(&template, id).Error
+	if err != nil {
+		return err
+	}
+
+	switch request.Status {
+	case "APPROVED", "PENDING":
+		template.RejectedReason = ""
+	case "REJECTED":
+		template.RejectedReason = request.Reason
+		if template.RejectedReason == "" {
+			template.RejectedReason = "INVALID_FORMAT"
+		}
+	default:
+		return errors.New("status must be one of APPROVED, REJECTED or PENDING")
+	}
+	template.Status = request.Status
+
+	err = DB.Model(&template).Select("status", "rejected_reason").Updates(&template).Error
+	if err != nil {
+		return err
+	}
+
+	err = webhook.NotifyTemplateStatus(template)
+	if err != nil {
+		return err
+	}
+	return c.JSON(template)
 }

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Embedded Signup · whatsapp-dev</title>
+		<style>
+			* { box-sizing: border-box; }
+			body { margin: 0; font-family: system-ui, sans-serif; background: #f0f2f5; color: #1c1e21; }
+			header { background: #09090b; color: white; padding: 12px 20px; font-size: 14px; }
+			header strong { color: #25d366; }
+			main { max-width: 520px; margin: 24px auto; background: white; border-radius: 8px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+			h1 { font-size: 20px; margin: 0 0 12px; }
+			p { line-height: 1.45; }
+			.card { border: 1px solid #dadde1; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+			.card div { margin: 4px 0; }
+			.muted { color: #65676b; font-size: 13px; }
+			.actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 24px; flex-wrap: wrap; }
+			button { border: 0; border-radius: 6px; padding: 10px 16px; font-size: 15px; cursor: pointer; background: #e4e6eb; }
+			button.primary { background: #1877f2; color: white; }
+			button.danger { background: transparent; color: #b00020; }
+			.step { display: none; }
+			.step.active { display: block; }
+			.qr { width: 160px; height: 160px; margin: 16px auto; background: repeating-conic-gradient(#1c1e21 0 25%, white 0 50%) 0 0 / 20px 20px; border: 8px solid white; outline: 1px solid #dadde1; }
+			.error { color: #b00020; }
+		</style>
+	</head>
+	<body>
+		<header><strong>whatsapp-dev</strong> · mocked Embedded Signup, nothing here talks to Meta</header>
+		<main>
+			{{if .Error}}
+			<h1 class="error">Something went wrong</h1>
+			<p>{{.Error}}</p>
+			{{else}}
+			<section class="step active" data-step="{{if .Coexistence}}WHATSAPP_BUSINESS_APP_ONBOARDING_PHONE_CREATION{{else}}PHONE_NUMBER_SETUP{{end}}">
+				<h1>{{if .Coexistence}}Connect your WhatsApp Business app{{else}}Add your WhatsApp number{{end}}</h1>
+				<p>The app <strong>{{.AppID}}</strong> asks to send and receive WhatsApp messages for your business.</p>
+				<div class="card">
+					<div><strong>{{.DisplayName}}</strong></div>
+					<div>+{{.PhoneNumber}}</div>
+					<div class="muted">Business portfolio {{.BusinessID}} · WhatsApp Business Account {{.WabaID}}</div>
+				</div>
+				<div class="actions">
+					{{if not .Redirect}}<button class="danger" data-action="error">Simulate error</button>{{end}}
+					<button data-action="cancel">Cancel</button>
+					<button class="primary" data-action="next">Continue</button>
+				</div>
+			</section>
+
+			<section class="step" data-step="{{if .Coexistence}}WHATSAPP_BUSINESS_APP_ONBOARDING_QR_CODE{{else}}PHONE_NUMBER_VERIFICATION{{end}}">
+				{{if .Coexistence}}
+				<h1>Confirm in the WhatsApp Business app</h1>
+				<p>Open the WhatsApp Business app on the phone with +{{.PhoneNumber}}, go to the message from Meta and scan this code to share your account with the app.</p>
+				<div class="qr"></div>
+				<label><input type="checkbox" id="shareHistory" checked /> Share chat history (up to 6 months)</label>
+				{{else}}
+				<h1>Verify your number</h1>
+				<p>We sent a code to +{{.PhoneNumber}}. In whatsapp-dev any code is accepted.</p>
+				{{end}}
+				<div class="actions">
+					<button data-action="cancel">Cancel</button>
+					<button class="primary" data-action="confirm">{{if .Coexistence}}I confirmed in the WhatsApp Business app{{else}}Verify{{end}}</button>
+				</div>
+			</section>
+
+			<section class="step" data-step="DONE">
+				<h1>You're connected</h1>
+				<p>+{{.PhoneNumber}} can now be used by the app{{if .Coexistence}} while you keep using the WhatsApp Business app{{end}}.</p>
+				<div class="actions">
+					<button class="primary" data-action="finish">Finish</button>
+				</div>
+			</section>
+			{{end}}
+		</main>
+
+		<script>
+			const config = {{.Config}}
+		</script>
+		<script>
+			// Session info shapes: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation
+			// and, for extras.version "v5", .../embedded-signup/version-5
+			const opener = window.opener
+			let code = null
+			let sessionInfoSent = false
+
+			function post(message) {
+				if (opener && config.openerOrigin) opener.postMessage(JSON.stringify(message), config.openerOrigin)
+			}
+
+			function currentStep() {
+				return document.querySelector(".step.active").dataset.step
+			}
+
+			function show(step) {
+				document.querySelectorAll(".step").forEach((el) => el.classList.toggle("active", el.dataset.step === step))
+			}
+
+			function finishData() {
+				if (config.v5) {
+					return {
+						phone_number_id: config.phoneNumberId,
+						is_on_biz_app: config.coexistence,
+						messaging_account_ids: [config.wabaId],
+						primary_waac_ids: [],
+						page_ids: [],
+						catalog_ids: [],
+						dataset_ids: [],
+						business_id: config.businessId,
+						instagram_account_ids: [],
+					}
+				}
+				return {
+					phone_number_id: config.phoneNumberId,
+					waba_id: config.wabaId,
+					business_id: config.businessId,
+					dataset_ids: [],
+				}
+			}
+
+			function sendFinish() {
+				if (sessionInfoSent) return
+				sessionInfoSent = true
+				post({
+					data: finishData(),
+					type: "WA_EMBEDDED_SIGNUP",
+					event: config.coexistence ? "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" : "FINISH",
+				})
+			}
+
+			function sendCancel() {
+				if (sessionInfoSent) return
+				sessionInfoSent = true
+				post({ data: { current_step: currentStep() }, type: "WA_EMBEDDED_SIGNUP", event: "CANCEL" })
+			}
+
+			function redirectBack(params) {
+				const target = new URL(config.redirectUri)
+				for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value)
+				if (config.state) target.searchParams.set("state", config.state)
+				window.location.assign(target)
+			}
+
+			function loginResult(authResponse) {
+				post({
+					type: "WHATSAPP_DEV_FB_LOGIN",
+					response: authResponse
+						? { status: "connected", authResponse }
+						: { status: "unknown", authResponse: null },
+				})
+			}
+
+			document.addEventListener("click", async (event) => {
+				const action = event.target.dataset && event.target.dataset.action
+				if (!action) return
+
+				if (action === "next") {
+					show(document.querySelectorAll(".step")[1].dataset.step)
+				} else if (action === "cancel") {
+					if (config.redirect) {
+						redirectBack({ error: "access_denied", error_code: "200", error_description: "Permissions error.", error_reason: "user_denied" })
+						return
+					}
+					sendCancel()
+					loginResult(null)
+					window.close()
+				} else if (action === "error") {
+					sessionInfoSent = true
+					post({
+						data: {
+							error_message: "Your verified name violates WhatsApp guidelines. Please edit your verified name and try again.",
+							error_code: 524126,
+							session_id: Math.random().toString(16).slice(2, 17),
+							timestamp: String(Date.now()),
+						},
+						type: "WA_EMBEDDED_SIGNUP",
+						event: "ERROR",
+					})
+					loginResult(null)
+					window.close()
+				} else if (action === "confirm") {
+					const shareHistory = document.getElementById("shareHistory")
+					const response = await fetch(config.completeUrl, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ client_id: config.appId, share_history: shareHistory ? shareHistory.checked : false, redirect_uri: config.redirect ? config.redirectUri : "" }),
+					})
+					if (!response.ok) {
+						alert(await response.text())
+						return
+					}
+					code = (await response.json()).code
+					show("DONE")
+				} else if (action === "finish") {
+					if (config.redirect) {
+						redirectBack({ code })
+						return
+					}
+					sendFinish()
+					loginResult({ code, userID: null, expiresIn: null })
+					window.close()
+				}
+			})
+
+			// Closing the popup on the last screen counts as finishing, without a code for FB.login; earlier it is a cancel.
+			window.addEventListener("pagehide", () => {
+				if (code) sendFinish()
+				else sendCancel()
+			})
+		</script>
+	</body>
+</html>

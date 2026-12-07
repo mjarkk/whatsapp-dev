@@ -52,6 +52,9 @@ func main() {
 	phoneNumberID := argOrEnv("whatsapp-phone-number-id", "", "WHATSAPP_PHONE_NUMBER_ID", "", "Define the mocked phone number id")
 	graphToken := argOrEnv("facebook-graph-token", "", "FACEBOOK_GRAPH_TOKEN", "", "Define mock graph token")
 	appSecret := argOrEnv("facebook-app-secret", "", "FACEBOOK_APP_SECRET", "", "Define the Facebook app secret")
+	appID := argOrEnv("facebook-app-id", "", "FACEBOOK_APP_ID", "", "Define the Facebook app id used by Embedded Signup")
+	wabaID := argOrEnv("whatsapp-business-account-id", "", "WHATSAPP_BUSINESS_ACCOUNT_ID", "", "Define the mocked WhatsApp Business Account id")
+	displayName := argOrEnv("whatsapp-display-name", "", "WHATSAPP_DISPLAY_NAME", "WhatsApp Dev", "Define the mocked business display name")
 
 	pflag.Parse()
 
@@ -103,6 +106,16 @@ func main() {
 		phoneNumberIDValue = initialRandomValues.PhoneNumberID
 	}
 
+	appIDValue := appID()
+	if appIDValue == "" {
+		appIDValue = initialRandomValues.AppID
+	}
+
+	wabaIDValue := wabaID()
+	if wabaIDValue == "" {
+		wabaIDValue = initialRandomValues.WabaID
+	}
+
 	webhookVerifyTokenValue := webHookVerivyToken()
 	if webhookVerifyTokenValue == "" {
 		webhookVerifyTokenValue = initialRandomValues.WebhookVerifyToken
@@ -118,18 +131,22 @@ func main() {
 	state.PhoneNumberID.Set(phoneNumberIDValue)
 	fmt.Println("Webhook verify token:", webhookVerifyTokenValue)
 	state.WebhookVerifyToken.Set(webhookVerifyTokenValue)
+	fmt.Println("App ID:\t\t", appIDValue)
+	state.AppID.Set(appIDValue)
+	fmt.Println("WABA ID:\t", wabaIDValue)
+	state.WabaID.Set(wabaIDValue)
+	state.BusinessID.Set(initialRandomValues.BusinessID)
+	state.PartnerBusinessID.Set(initialRandomValues.PartnerBusinessID)
+	state.DisplayName.Set(displayName())
 
 	state.WebhookURL.Set(webHookURLValue)
 
 	ConnectToDatabase()
 
-	DB.AutoMigrate(
-		&models.Conversation{},
-		&models.Message{},
-		&models.Template{},
-		&models.TemplateCustomButton{},
-		&models.MessageButton{},
-	)
+	err = models.Migrate()
+	if err != nil {
+		panic(err)
+	}
 
 	templatesCount := int64(0)
 	err = DB.Model(&models.Template{}).Count(&templatesCount).Error

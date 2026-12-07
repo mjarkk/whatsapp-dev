@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button"
-import { fetch } from "@/services/fetch"
 import { useEffect, useState } from "react"
 import { OpenCloseButton } from "../openCloseButton"
 import { useConversationsStore } from "@/services/state"
@@ -9,16 +8,10 @@ import { Conversation } from "./conversation"
 export function Conversations() {
 	const [open, setOpen] = useState(true)
 	const [newConversationOpen, setNewConversationOpen] = useState(false)
-	const { conversations, setConversations, newConversation } =
-		useConversationsStore()
-
-	const getData = async () => {
-		const conversationsResponse = await fetch("/api/conversations")
-		setConversations(await conversationsResponse.json())
-	}
+	const { conversations, reload, newConversation } = useConversationsStore()
 
 	useEffect(() => {
-		getData()
+		reload()
 	}, [])
 
 	return (

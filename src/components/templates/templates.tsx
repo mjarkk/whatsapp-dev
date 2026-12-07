@@ -16,9 +16,24 @@ import { DBModel, emptyDBModel } from "@/lib/types"
 import { TrashIcon } from "@radix-ui/react-icons"
 import { OpenCloseButton } from "../openCloseButton"
 import { Textarea } from "@/components/ui/textarea"
+import { useEventsStore } from "@/services/events"
+
+const rejectReasons = [
+	"INVALID_FORMAT",
+	"ABUSIVE_CONTENT",
+	"INCORRECT_CATEGORY",
+	"PROMOTIONAL",
+	"SCAM",
+	"TAG_CONTENT_MISMATCH",
+	"CATEGORY_NOT_AVAILABLE",
+]
 
 interface Template extends DBModel {
 	name: string
+	language: string
+	category: string
+	status: string
+	rejectedReason: string
 	header: string | null
 	body: string
 	footer: string | null
@@ -34,20 +49,17 @@ export function Templates() {
 	const [open, setOpen] = useState(false)
 	const [templates, setTemplates] = useState<Array<Template>>()
 	const [newTemplateOpen, setNewTemplateOpen] = useState(false)
+	const version = useEventsStore((s) => s.versions.templates)
 
 	const getData = async () => {
 		const templatesResponse = await fetch("/api/templates")
 		setTemplates(await templatesResponse.json())
 	}
 
-	// const updateTemplate = (index: number, template: Template) => {
-	// 	setTemplates((prev) => {
-	// 		if (!prev) return undefined
-	// 		const templates = [...prev]
-	// 		templates[index] = template
-	// 		return templates
-	// 	})
-	// }
+	const setStatus = async (template: Template, status: string, reason = "") => {
+		await post(`/api/templates/${template.ID}/status`, { status, reason })
+		getData()
+	}
 
 	const removeTemplate = async (index: number) => {
 		if (!templates) return
@@ -65,7 +77,7 @@ export function Templates() {
 
 	useEffect(() => {
 		getData()
-	}, [])
+	}, [version])
 
 	const newTemplate = (template: Template) => {
 		setTemplates((prev) => {
@@ -91,6 +103,7 @@ export function Templates() {
 							template={template}
 							key={template.ID}
 							remove={() => removeTemplate(idx)}
+							setStatus={(status, reason) => setStatus(template, status, reason)}
 						/>
 					))}
 				</div>
@@ -107,9 +120,18 @@ export function Templates() {
 interface TemplateProps {
 	template: Template
 	remove: () => void
+	setStatus: (status: string, reason?: string) => void
 }
 
-function Template({ template, remove }: TemplateProps) {
+const statusColor: Record<string, string> = {
+	APPROVED: "text-green-400",
+	PENDING: "text-yellow-400",
+	REJECTED: "text-red-400",
+}
+
+function Template({ template, remove, setStatus }: TemplateProps) {
+	const [reason, setReason] = useState(rejectReasons[0])
+
 	return (
 		<div flex w-full gap-4>
 			<div>
@@ -117,10 +139,51 @@ function Template({ template, remove }: TemplateProps) {
 					<TrashIcon />
 				</Button>
 			</div>
-			<div overflow-hidden>
-				<h4>{template.name}</h4>
+			<div overflow-hidden flex-1>
+				<h4 flex flex-wrap items-center gap-3>
+					{template.name}
+					<span text-xs font-normal className={statusColor[template.status]}>
+						{template.status}
+						{template.rejectedReason ? ` (${template.rejectedReason})` : ""}
+					</span>
+					<span text-xs font-normal text-zinc-400>
+						{template.category} · {template.language || "any language"}
+					</span>
+				</h4>
+				<div flex flex-wrap gap-2 items-center>
+					{template.status !== "APPROVED" ? (
+						<Button size="sm" onClick={() => setStatus("APPROVED")}>
+							Approve
+						</Button>
+					) : undefined}
+					{template.status !== "REJECTED" ? (
+						<>
+							<select
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+								bg-zinc-800
+								text-white
+								text-xs
+								rounded
+								h-8
+								px-2
+							>
+								{rejectReasons.map((r) => (
+									<option key={r}>{r}</option>
+								))}
+							</select>
+							<Button
+								size="sm"
+								variant="destructive"
+								onClick={() => setStatus("REJECTED", reason)}
+							>
+								Reject
+							</Button>
+						</>
+					) : undefined}
+				</div>
 				<p truncate text-sm text-zinc-400>
-					{template.body} {template.body}
+					{template.body}
 				</p>
 				<p text-sm text-zinc-500>
 					{template.header ? (
@@ -156,6 +219,10 @@ interface NewTemplateDialogProps {
 const emptyTemplate = (): Template => ({
 	...emptyDBModel(),
 	name: "hello_world_2",
+	language: "",
+	category: "UTILITY",
+	status: "APPROVED",
+	rejectedReason: "",
 	header: null,
 	body: "",
 	footer: null,
@@ -213,7 +280,7 @@ function NewTemplateDialog({
 		<AlertDialog open={open} onOpenChange={() => intermediateClose()}>
 			<AlertDialogContent>
 				<AlertDialogHeader>
-					<AlertDialogTitle>Create a new conversation</AlertDialogTitle>
+					<AlertDialogTitle>Create a new template</AlertDialogTitle>
 				</AlertDialogHeader>
 				<Label htmlFor="header">Name</Label>
 				<Input

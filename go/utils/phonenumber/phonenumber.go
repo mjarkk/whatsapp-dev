@@ -26,6 +26,9 @@ func Parse(input string, localAllowed bool) (*ParsedPhoneNumber, error) {
 		input = "+" + input
 	}
 	number := phonenumber.Parse(input, "NL")
+	if number == "" {
+		return nil, errors.New("invalid phone number")
+	}
 
 	return &ParsedPhoneNumber{
 		Original:          input,
@@ -46,4 +49,13 @@ func CreateWhatsappID(phoneNumber string) string {
 	id = append(id, idRandomBytes...)
 	id = append(id, 0)
 	return "wamid." + base64.StdEncoding.EncodeToString(id)
+}
+
+// Country returns the ISO 3166 alpha-2 code of an international number without "+", or "ZZ" when unknown.
+func Country(number string) string {
+	country := phonenumber.GetISO3166ByNumber(number, true).Alpha2
+	if country == "" {
+		return "ZZ"
+	}
+	return country
 }

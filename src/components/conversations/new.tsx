@@ -27,11 +27,13 @@ export function NewChatDialog({
 	const [state, setState] = useState({
 		message: "Hello world!",
 		phoneNumber: "",
+		profileName: "",
 	})
 
 	const createConversation = async () => {
 		const response = await post("/api/conversations", {
 			phoneNumber: state.phoneNumber,
+			profileName: state.profileName,
 			message: state.message,
 		})
 		const conversation = await response.json()
@@ -39,6 +41,7 @@ export function NewChatDialog({
 		setState({
 			message: "Hello world!",
 			phoneNumber: "",
+			profileName: "",
 		})
 	}
 
@@ -56,7 +59,17 @@ export function NewChatDialog({
 					}
 					type="text"
 					id="phoneNumber"
-					placeholder="+31600000000"
+					placeholder="+31 6 12345678"
+				/>
+				<Label htmlFor="profileName">Profile name</Label>
+				<Input
+					value={state.profileName}
+					onChange={(e) =>
+						setState((s) => ({ ...s, profileName: e.target.value }))
+					}
+					type="text"
+					id="profileName"
+					placeholder="Jhon doe"
 				/>
 				<Label htmlFor="message">Message</Label>
 				<Input

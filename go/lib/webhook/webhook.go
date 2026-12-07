@@ -6,17 +6,13 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 
-	. "github.com/mjarkk/whatsapp-dev/go/db"
-	"github.com/mjarkk/whatsapp-dev/go/models"
 	"github.com/mjarkk/whatsapp-dev/go/state"
 	"github.com/mjarkk/whatsapp-dev/go/utils/random"
 )
@@ -24,8 +20,6 @@ import (
 var httpClient = http.Client{
 	Timeout: time.Second * 30,
 }
-
-type M map[string]any
 
 func createSignatures(body []byte) map[string]string {
 	appSecret := state.AppSecret.Get()
@@ -85,77 +79,6 @@ func Validate() error {
 		challenge,
 		respBodyStr,
 	)
-}
-
-func NotivyMessage(message models.Message, awaitResponse bool) error {
-	conversation := models.Conversation{}
-	err := DB.Model(models.Conversation{}).Find(&conversation, message.ConversationID).Error
-	if err != nil {
-		return err
-	}
-
-	timestamp := strconv.Itoa(int(message.Timestamp))
-	from := conversation.PhoneNumber
-	bodyMessage := M{
-		"from":      from,
-		"id":        message.WhatsappID,
-		"timestamp": timestamp,
-		"text":      M{"body": message.Message},
-		"type":      "text",
-	}
-	if message.Payload != nil {
-		bodyMessage = M{
-			"from":      from,
-			"id":        message.WhatsappID,
-			"timestamp": timestamp,
-			"type":      "button",
-			"button": M{
-				"payload": *message.Payload,
-				"text":    message.Message,
-			},
-		}
-	}
-
-	data := M{
-		"object": "whatsapp_business_account",
-		"entry": []M{{
-			"id": strconv.Itoa(int(message.ID)),
-			"changes": []M{{
-				"value": M{
-					"messaging_product": "whatsapp",
-					"metadata": M{
-						"display_phone_number": state.PhoneNumber.Get(),
-						"phone_number_id":      state.PhoneNumberID.Get(),
-					},
-					"contacts": []M{{
-						// FIXME Add a custom contact name to the conversation
-						// FIXME I think the production whatsapp api version does not always send the contact name
-						"profile": M{"name": "Jhon doe"},
-						"wa_id":   conversation.PhoneNumberId,
-					}},
-					"messages": []M{bodyMessage},
-				},
-				"field": "messages",
-			}},
-		}},
-	}
-
-	payload, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-
-	if !awaitResponse {
-		go func() {
-			err := makeWebhookRequestWithRandomForcedRetries(payload)
-			if err != nil {
-				fmt.Println("failed to call webhook, error response:", err.Error())
-			}
-		}()
-		return nil
-	}
-
-	return makeWebhookRequestWithRandomForcedRetries(payload)
 }
 
 func makeWebhookRequestWithRandomForcedRetries(payload []byte) error {

@@ -2,10 +2,12 @@ package src
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"github.com/mjarkk/whatsapp-dev/go/controller/account"
 	"github.com/mjarkk/whatsapp-dev/go/controller/conversations"
 	"github.com/mjarkk/whatsapp-dev/go/controller/templates"
 	"github.com/mjarkk/whatsapp-dev/go/controller/webhooks"
 	"github.com/mjarkk/whatsapp-dev/go/controller/websocket"
+	"github.com/mjarkk/whatsapp-dev/go/models"
 	"github.com/mjarkk/whatsapp-dev/go/state"
 )
 
@@ -31,6 +33,10 @@ func apiRoutes(r fiber.Router) {
 			PhoneNumberID      string `json:"phoneNumberID"`
 			WebhookURL         string `json:"webhookURL"`
 			WebhookVerifyToken string `json:"webhookVerifyToken"`
+			AppID              string `json:"appID"`
+			WabaID             string `json:"wabaID"`
+			BusinessID         string `json:"businessID"`
+			DisplayName        string `json:"displayName"`
 		}{
 			GraphToken:         state.GraphToken.Get(),
 			AppSecret:          state.AppSecret.Get(),
@@ -38,18 +44,40 @@ func apiRoutes(r fiber.Router) {
 			PhoneNumberID:      state.PhoneNumberID.Get(),
 			WebhookURL:         state.WebhookURL.Get(),
 			WebhookVerifyToken: state.WebhookVerifyToken.Get(),
+			AppID:              state.AppID.Get(),
+			WabaID:             state.WabaID.Get(),
+			BusinessID:         state.BusinessID.Get(),
+			DisplayName:        state.DisplayName.Get(),
 		})
 	})
 
 	r.Get("/conversations", conversations.Index)
 	r.Post("/conversations", conversations.Create)
 	r.Post("/conversations/:id", conversations.CreateMessage)
+	r.Patch("/conversations/:id", conversations.Update)
+	r.Post("/conversations/:id/media", conversations.CreateMediaMessage)
+	r.Post("/conversations/:id/age", conversations.Age)
 	r.Post("/conversations/:id/btnQuickReply/:btnId", conversations.BtnQuickReply)
 
 	r.Get("/templates", templates.Index)
 	r.Post("/templates", templates.Create)
 	r.Patch("/templates/:id", templates.Update)
 	r.Delete("/templates/:id", templates.Delete)
+	r.Post("/templates/:id/status", templates.SetStatus)
+
+	r.Get("/media/:id", func(c *fiber.Ctx) error {
+		media, err := models.FindMedia(c.Params("id"))
+		if err != nil {
+			return err
+		}
+		c.Set(fiber.HeaderContentType, media.MimeType)
+		return c.Send(media.Data)
+	})
+
+	r.Get("/account", account.Get)
+	r.Post("/account/disconnect", account.Disconnect)
+	r.Post("/account/reconnect", account.Reconnect)
+	r.Post("/account/meta-unreachable", account.SetMetaUnreachable)
 
 	r.Post("/webhook/test", webhooks.Test)
 }

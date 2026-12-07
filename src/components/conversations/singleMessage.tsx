@@ -4,13 +4,46 @@ import {
 	type Message,
 } from "@/services/state"
 import { Button } from "../ui/button"
-import { post } from "@/services/fetch"
+import { getUrl, post } from "@/services/fetch"
 
 function formatDate(date: Date) {
 	const dateFormatter = new Intl.DateTimeFormat("en-US", {
 		timeStyle: "short",
 	})
 	return dateFormatter.format(date)
+}
+
+const statusMarks: Record<string, string> = {
+	accepted: "🕓",
+	sent: "✓",
+	delivered: "✓✓",
+	read: "✓✓ read",
+	failed: "⚠ failed",
+}
+
+function mediaSrc(message: Message) {
+	return message.mediaId
+		? getUrl(`/api/media/${message.mediaId}`)
+		: (message.mediaLink ?? undefined)
+}
+
+function Media({ message }: { message: Message }) {
+	const src = mediaSrc(message)
+	if (message.type === "image") {
+		return (
+			<a href={src} target="_blank" block>
+				<img src={src} alt={message.message} max-w-full max-h-60 rounded block />
+			</a>
+		)
+	}
+	if (message.type === "document") {
+		return (
+			<a href={src} target="_blank" text-blue-300 block>
+				📄 {message.filename || src || "document"}
+			</a>
+		)
+	}
+	return null
 }
 
 export function ShowMessage({ message }: { message: Message }) {
@@ -39,13 +72,19 @@ export function ShowMessage({ message }: { message: Message }) {
 				bg-zinc-800
 				rounded
 			>
+				{message.source === "business_app" ? (
+					<div text-xs text-green-400>
+						via WhatsApp Business app
+					</div>
+				) : undefined}
+				<Media message={message} />
 				{message.headerMessage ? (
 					<div font-bold>
 						<Formatted text={message.headerMessage} />
 					</div>
 				) : undefined}
 				<div>
-					<span text-xs>{formatDate(new Date(message.timestamp))} - </span>
+					<span text-xs>{formatDate(new Date(message.timestamp * 1000))} - </span>
 					{message.message
 						.trim()
 						.split("\n")
@@ -60,6 +99,22 @@ export function ShowMessage({ message }: { message: Message }) {
 				{message.footerMessage ? (
 					<div font-bold text-sm text-zinc-400 mt-1>
 						<Formatted text={message.footerMessage} />
+					</div>
+				) : undefined}
+				{message.direction === "in" && message.status ? (
+					<div
+						text-xs
+						text-right
+						className={
+							message.status === "failed"
+								? "text-red-400"
+								: message.status === "read"
+									? "text-sky-400"
+									: "text-zinc-400"
+						}
+					>
+						{statusMarks[message.status]}
+						{message.statusError ? ` ${message.statusError}` : ""}
 					</div>
 				) : undefined}
 			</div>
