@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Embedded Signup demo · Whatsapp Dev</title>
+		<style>
+			body { background: #09090b; color: white; font-family: system-ui, sans-serif; margin: 0; padding: 20px; }
+			button { background: #fafafa; color: #09090b; border: 0; border-radius: 6px; padding: 8px 14px; margin: 0 8px 8px 0; cursor: pointer; font-size: 14px; }
+			button:disabled { opacity: .4; cursor: default; }
+			pre { background: #18181b; padding: 12px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+			p { color: #a1a1aa; max-width: 760px; line-height: 1.5; }
+			code { color: #e4e4e7; }
+		</style>
+	</head>
+	<body>
+		<h1>Embedded Signup demo</h1>
+		<p>
+			This page integrates with whatsapp-dev the way an app integrates with Meta: it loads
+			<code>/sdk.js</code> instead of <code>https://connect.facebook.net/en_US/sdk.js</code>, listens for
+			<code>WA_EMBEDDED_SIGNUP</code> messages from whatsapp-dev's origin instead of <code>facebook.com</code>,
+			and calls the Graph API on whatsapp-dev. A real app exchanges the code on its server, because it needs the
+			app secret.
+		</p>
+
+		<button id="launch">Connect WhatsApp Business app (coexistence)</button>
+		<button id="launchV5">Connect with Embedded Signup v5</button>
+		<button id="launchPlain">Connect without coexistence</button>
+		<br />
+		<button id="exchange" disabled>Exchange code for a business token</button>
+		<button id="subscribe" disabled>POST /{waba}/subscribed_apps</button>
+		<button id="contacts" disabled>Sync contacts</button>
+		<button id="history" disabled>Sync history</button>
+
+		<pre id="log"></pre>
+
+		<script>
+			const log = (label, value) => {
+				const el = document.getElementById("log")
+				el.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value, null, 2)}\n\n` + el.textContent
+			}
+
+			let info, code, token, session
+
+			window.fbAsyncInit = async function () {
+				info = await (await fetch("/api/info")).json()
+				FB.init({ appId: info.appID, autoLogAppEvents: true, xfbml: true, version: "v21.0" })
+				log("FB.init", { appId: info.appID })
+			}
+
+			window.addEventListener("message", (event) => {
+				// With Meta this is: if (!event.origin.endsWith("facebook.com")) return
+				if (event.origin !== window.location.origin) return
+				try {
+					const data = JSON.parse(event.data)
+					if (data.type === "WA_EMBEDDED_SIGNUP") {
+						session = data.data
+						log("message event", data)
+					}
+				} catch {}
+			})
+
+			const fbLoginCallback = (response) => {
+				log("FB.login callback", response)
+				if (response.authResponse) {
+					code = response.authResponse.code
+					document.getElementById("exchange").disabled = false
+				}
+			}
+
+			const launch = (extras) => FB.login(fbLoginCallback, {
+				config_id: "whatsapp-dev-config",
+				response_type: "code",
+				override_default_response_type: true,
+				extras,
+			})
+
+			document.getElementById("launch").onclick = () =>
+				launch({ setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" })
+			document.getElementById("launchV5").onclick = () => launch({ version: "v5" })
+			document.getElementById("launchPlain").onclick = () => launch({ setup: {}, sessionInfoVersion: "3" })
+
+			const graph = async (method, path, body) => {
+				const response = await fetch("/v21.0/" + path, {
+					method,
+					headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+					body: body && JSON.stringify(body),
+				})
+				const json = await response.json()
+				log(`${method} /v21.0/${path} → ${response.status}`, json)
+				return json
+			}
+
+			document.getElementById("exchange").onclick = async () => {
+				const query = new URLSearchParams({ client_id: info.appID, client_secret: info.appSecret, code })
+				const response = await fetch("/v21.0/oauth/access_token?" + query)
+				const json = await response.json()
+				log(`GET /v21.0/oauth/access_token → ${response.status}`, json)
+				if (!json.access_token) return
+				token = json.access_token
+				for (const id of ["subscribe", "contacts", "history"]) document.getElementById(id).disabled = false
+				await graph("GET", `${info.phoneNumberID}?fields=is_on_biz_app,platform_type,display_phone_number,verified_name`)
+			}
+
+			const wabaId = () => (session && (session.waba_id || session.messaging_account_ids?.[0])) || info.wabaID
+			document.getElementById("subscribe").onclick = () => graph("POST", `${wabaId()}/subscribed_apps`)
+			document.getElementById("contacts").onclick = () =>
+				graph("POST", `${info.phoneNumberID}/smb_app_data`, { messaging_product: "whatsapp", sync_type: "smb_app_state_sync" })
+			document.getElementById("history").onclick = () =>
+				graph("POST", `${info.phoneNumberID}/smb_app_data`, { messaging_product: "whatsapp", sync_type: "history" })
+		</script>
+		<script async defer crossorigin="anonymous" src="/sdk.js"></script>
+	</body>
+</html>

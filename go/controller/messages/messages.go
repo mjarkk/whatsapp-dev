@@ -2,7 +2,6 @@ package messages
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,125 +10,18 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/mjarkk/whatsapp-dev/go/controller/websocket"
 	. "github.com/mjarkk/whatsapp-dev/go/db"
+	"github.com/mjarkk/whatsapp-dev/go/lib/delivery"
+	"github.com/mjarkk/whatsapp-dev/go/lib/graph"
 	"github.com/mjarkk/whatsapp-dev/go/models"
-	"github.com/mjarkk/whatsapp-dev/go/state"
 	"github.com/mjarkk/whatsapp-dev/go/utils/phonenumber"
 )
 
-func parseVersion(c *fiber.Ctx) error {
-	versionParam := c.Params("version")
-	versionParts := strings.Split(versionParam, ".")
-	majorVersion, err := strconv.Atoi(versionParts[0])
-	if err != nil {
-		return err
-	}
-	if majorVersion <= 10 {
-		return errors.New("incorrect facebook grapth api version, only major version higher than 10 are supported")
-	}
-	return nil
-}
-
-type ErrorKind uint8
-
-const (
-	AuthTokenMalformed ErrorKind = iota
-	AuthTokenInvalidAuthKind
-	AuthTokenMissingAuthKind
-	AuthTokenCannotBeDecrypted
-	AuthTokenInvalidContentType
-	RecipientPhoneNumberNotAllowed
-)
-
-func ErrValues(kind ErrorKind) (status int, code int, message string) {
-	switch kind {
-	case AuthTokenMalformed:
-		return 400, 190, "Malformed access token"
-	case AuthTokenInvalidAuthKind:
-		return 401, 190, "Invalid auth type in access token"
-	case AuthTokenMissingAuthKind:
-		return 400, 190, "Missing authentication header"
-	case AuthTokenCannotBeDecrypted:
-		return 401, 190, "The access token could not be decrypted"
-	case AuthTokenInvalidContentType:
-		return 400, 190, "Invalid content type (application/json)"
-	case RecipientPhoneNumberNotAllowed:
-		return 400, 131030, "(#131030) Recipient phone number not in allowed list"
-	default:
-		return 400, 102, "Unknown error kind"
-	}
-}
-
-func authError(c *fiber.Ctx, kind ErrorKind) error {
-	httpStatusCode, code, message := ErrValues(kind)
-
-	c.Response().Header.Set("www-authenticate", `OAuth "Facebook Platform" "invalid_request" "`+message+`"`)
-
-	return c.Status(httpStatusCode).JSON(map[string]any{
-		"error": map[string]any{
-			"message":    message,
-			"type":       "OAuthException",
-			"code":       code,
-			"fbtrace_id": "MDAwMDAwMDAwMDAwMDAwMDAw",
-		}})
-}
-
-func customError(c *fiber.Ctx, message string, details ...string) error {
-	c.Response().Header.Set("www-authenticate", `OAuth "Facebook Platform" "invalid_request" "`+message+`"`)
-
-	errData := map[string]any{
-		"message":    message,
-		"type":       "OAuthException",
-		"code":       100,
-		"fbtrace_id": "MDAwMDAwMDAwMDAwMDAwMDAw",
-	}
-
-	if len(details) > 0 {
-		errData["error_data"] = map[string]any{
-			"messaging_product": "whatsapp",
-			"details":           details[0],
-		}
-	}
-
-	return c.Status(400).JSON(map[string]any{"error": errData})
-}
-
 func Create(c *fiber.Ctx) error {
-	err := parseVersion(c)
-	if err != nil {
-		return err
-	}
-
 	c.Response().Header.Set("facebook-api-version", "v18.0")
 
-	headers := c.GetReqHeaders()
-	authHeader := ""
-	hasContentType := false
-	for key, values := range headers {
-		value := values[len(values)-1]
-		switch strings.ToLower(key) {
-		case "content-type":
-			if strings.ToLower(value) != "application/json" {
-				return authError(c, AuthTokenInvalidContentType)
-			}
-			hasContentType = true
-		case "authorization":
-			authHeader = value
-		}
-	}
-	if !hasContentType {
-		return authError(c, AuthTokenInvalidContentType)
-	}
-
-	// Validate auth token
-	if authHeader == "" {
-		return authError(c, AuthTokenMissingAuthKind)
-	}
-	_, after, found := strings.Cut(authHeader, "Bearer ")
-	if !found {
-		return authError(c, AuthTokenInvalidAuthKind)
-	}
-	if state.GraphToken.Get() != after {
-		return authError(c, AuthTokenMalformed)
+	mediaType, _, _ := strings.Cut(c.Get(fiber.HeaderContentType), ";")
+	if strings.ToLower(strings.TrimSpace(mediaType)) != "application/json" {
+		return graph.AuthError(c, graph.AuthTokenInvalidContentType)
 	}
 
 	// Validate request content
@@ -141,8 +33,10 @@ func Create(c *fiber.Ctx) error {
 		Type             string           `json:"type"` // "template", "text"
 		Template         *TemplateOptions `json:"template"`
 		Text             *TextOptions     `json:"text"`
+		Image            *MediaOptions    `json:"image"`
+		Document         *MediaOptions    `json:"document"`
 	}{}
-	err = json.Unmarshal(bodyBytes, &body)
+	err := json.Unmarshal(bodyBytes, &body)
 	if err != nil {
 		return customError(c, "(#100) The parameter messaging_product is required.", "Invalid JSON, err: "+err.Error())
 	}
@@ -158,7 +52,7 @@ func Create(c *fiber.Ctx) error {
 
 	to, err := phonenumber.Parse(body.To, false)
 	if err != nil {
-		return authError(c, RecipientPhoneNumberNotAllowed)
+		return graph.AuthError(c, graph.RecipientPhoneNumberNotAllowed)
 	}
 
 	switch strings.ToLower(body.Type) {
@@ -172,8 +66,18 @@ func Create(c *fiber.Ctx) error {
 			return customError(c, "(#100) Invalid parameter", "Parameter 'template' is mandatory for type 'template'")
 		}
 		return handleSendTemplateMessage(c, *body.Template, to)
+	case "image":
+		if body.Image == nil {
+			return customError(c, "(#100) Invalid parameter", "Parameter 'image' is mandatory for type 'image'")
+		}
+		return handleSendMediaMessage(c, models.MessageTypeImage, *body.Image, to)
+	case "document":
+		if body.Document == nil {
+			return customError(c, "(#100) Invalid parameter", "Parameter 'document' is mandatory for type 'document'")
+		}
+		return handleSendMediaMessage(c, models.MessageTypeDocument, *body.Document, to)
 	default:
-		return customError(c, "(#100) Invalid parameter", "Parameter 'type' must be one of {TEXT, TEMPLATE}")
+		return customError(c, "(#100) Invalid parameter", "Parameter 'type' must be one of {TEXT, TEMPLATE, IMAGE, DOCUMENT}")
 	}
 }
 
@@ -186,38 +90,93 @@ func handleSendTextMessage(c *fiber.Ctx, text TextOptions, to *phonenumber.Parse
 		return customError(c, "(#100) The parameter text['body'] is required.")
 	}
 
-	conversation := models.Conversation{}
-	err := DB.Model(&models.Conversation{}).First(&conversation, "phone_number = ?", to.Parsed).Error
+	conversation, err := models.FindConversationByNumber(to.Parsed)
 	if err != nil {
-		return authError(c, RecipientPhoneNumberNotAllowed)
+		return graph.AuthError(c, graph.RecipientPhoneNumberNotAllowed)
+	}
+
+	return acceptMessage(c, to, conversation, &models.Message{
+		Type:    models.MessageTypeText,
+		Message: text.Body,
+	}, "service")
+}
+
+type MediaOptions struct {
+	ID       string `json:"id"`
+	Link     string `json:"link"`
+	Caption  string `json:"caption"`
+	Filename string `json:"filename"`
+}
+
+func handleSendMediaMessage(c *fiber.Ctx, messageType models.MessageType, options MediaOptions, to *phonenumber.ParsedPhoneNumber) error {
+	param := string(messageType)
+	if (options.ID == "") == (options.Link == "") {
+		return customError(c, "(#100) Invalid parameter", fmt.Sprintf("Exactly one of %s['id'] or %s['link'] is required", param, param))
 	}
 
 	message := &models.Message{
-		ConversationID: uint(conversation.ID),
-		WhatsappID:     to.WhatsappMessageID,
-		Direction:      models.DirectionIn,
-		Message:        text.Body,
-		Timestamp:      time.Now().Unix(),
+		Type:    messageType,
+		Message: options.Caption,
 	}
-	err = DB.Create(message).Error
+	if options.Filename != "" {
+		message.Filename = &options.Filename
+	}
+	if options.ID != "" {
+		media, err := models.FindMedia(options.ID)
+		if err != nil {
+			return customError(c, fmt.Sprintf("(#100) Param %s['id'] is not a valid whatsapp business account media attachment ID", param))
+		}
+		message.MediaID = &media.MetaID
+		message.MimeType = &media.MimeType
+		if message.Filename == nil && media.Filename != "" {
+			message.Filename = &media.Filename
+		}
+	} else {
+		message.MediaLink = &options.Link
+	}
+
+	conversation, err := models.FindConversationByNumber(to.Parsed)
+	if err != nil {
+		return graph.AuthError(c, graph.RecipientPhoneNumberNotAllowed)
+	}
+
+	return acceptMessage(c, to, conversation, message, "service")
+}
+
+// pricingCategory is the lowercase template category, or "service" for free-form messages.
+func acceptMessage(c *fiber.Ctx, to *phonenumber.ParsedPhoneNumber, conversation *models.Conversation, message *models.Message, pricingCategory string) error {
+	message.ConversationID = conversation.ID
+	message.WhatsappID = to.WhatsappMessageID
+	message.Direction = models.DirectionIn
+	message.Status = "accepted"
+	message.Timestamp = time.Now().Unix()
+	for idx := range message.Buttons {
+		message.Buttons[idx].ConversationID = conversation.ID
+	}
+	err := DB.Create(message).Error
 	if err != nil {
 		return customError(c, "(#100) WhatsApp-Dev Error creating message", err.Error())
 	}
 
 	websocket.SendMessage(*message)
 
-	// FIXME notify webhook
+	err = delivery.Track(*message, conversation, pricingCategory)
+	if err != nil {
+		return err
+	}
 
-	return c.JSON(map[string]any{
+	// message_status is only part of the response for template messages.
+	responseMessage := fiber.Map{"id": message.WhatsappID}
+	if message.Type == models.MessageTypeTemplate {
+		responseMessage["message_status"] = "accepted"
+	}
+	return c.JSON(fiber.Map{
 		"messaging_product": "whatsapp",
-		"contacts": []map[string]string{{
+		"contacts": []fiber.Map{{
 			"input": to.Original,
 			"wa_id": to.Parsed,
 		}},
-		"messages": []map[string]string{{
-			"id":             message.WhatsappID,
-			"message_status": "accepted",
-		}},
+		"messages": []fiber.Map{responseMessage},
 	})
 }
 
@@ -254,11 +213,17 @@ func handleSendTemplateMessage(c *fiber.Ctx, template TemplateOptions, to *phone
 	}
 
 	msgTemplate := models.Template{}
-	err := DB.Model(&models.Template{}).Where("name = ?", template.Name).Preload("TemplateCustomButtons").First(&msgTemplate).Error
+	err := DB.Model(&models.Template{}).
+		Where("name = ? AND (language = ? OR language = '' OR language IS NULL) AND status = ?", template.Name, template.Language.Code, "APPROVED").
+		Preload("TemplateCustomButtons").
+		First(&msgTemplate).Error
 	if err != nil {
-		msg := "(#132001) Template name does not exist in the translation"
-		details := fmt.Sprintf("template name (%s) does not exist in %s", template.Name, template.Language.Code)
-		return customError(c, msg, details)
+		return graph.Error{
+			Status:  404,
+			Code:    132001,
+			Message: "(#132001) Template name does not exist in the translation",
+			Details: fmt.Sprintf("template name (%s) does not exist in %s", template.Name, template.Language.Code),
+		}.Send(c)
 	}
 
 	var requestBodyVariables []string
@@ -410,34 +375,19 @@ func handleSendTemplateMessage(c *fiber.Ctx, template TemplateOptions, to *phone
 
 	}
 
-	message := &models.Message{
-		WhatsappID:    to.WhatsappMessageID,
-		Direction:     models.DirectionIn,
-		HeaderMessage: header,
-		Message:       body,
-		FooterMessage: footer,
-		Timestamp:     time.Now().Unix(),
-		Buttons:       messageButtons,
-	}
-	// Note that templates can be send to everyone
-	err = message.CreateOrAppend(to.Parsed)
+	// Templates can be sent to everyone, also outside the customer service window.
+	conversation, err := models.FindOrCreateConversation(to.Parsed, "")
 	if err != nil {
 		return err
 	}
 
-	websocket.SendMessage(*message)
-
-	// FIXME notify webhook
-
-	return c.JSON(map[string]any{
-		"messaging_product": "whatsapp",
-		"contacts": []map[string]string{{
-			"input": to.Original,
-			"wa_id": to.Parsed,
-		}},
-		"messages": []map[string]string{{
-			"id":             message.WhatsappID,
-			"message_status": "accepted",
-		}},
-	})
+	return acceptMessage(c, to, conversation, &models.Message{
+		Type:          models.MessageTypeTemplate,
+		HeaderMessage: header,
+		Message:       body,
+		FooterMessage: footer,
+		Buttons:       messageButtons,
+	}, strings.ToLower(msgTemplate.Category))
 }
+
+var customError = graph.CustomError

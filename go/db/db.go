@@ -8,8 +8,13 @@ import (
 var DB *gorm.DB
 
 func ConnectToDatabase() {
+	Connect("db.sqlite")
+}
+
+// Connect panics when the database cannot be opened.
+func Connect(dsn string) {
 	var err error
-	DB, err = gorm.Open(sqlite.Open("db.sqlite"), &gorm.Config{})
+	DB, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	if err != nil {
 		panic("failed to connect database")
 	}

@@ -38,6 +38,10 @@ type RandomValues struct {
 	GraphToken         string
 	AppSecret          string
 	WebhookVerifyToken string
+	AppID              string
+	WabaID             string
+	BusinessID         string
+	PartnerBusinessID  string
 }
 
 func GetRandomValuesForSetup(r *rand.Rand) RandomValues {
@@ -47,5 +51,10 @@ func GetRandomValuesForSetup(r *rand.Rand) RandomValues {
 		GraphToken:         base64.StdEncoding.EncodeToString(Bytes(r, 172)),
 		AppSecret:          Hex(r, 16),
 		WebhookVerifyToken: Hex(r, 16),
+		// Drawn after the older values so an existing seed keeps producing the same token and secrets.
+		AppID:             Numbers(r, 16),
+		WabaID:            Numbers(r, 15),
+		BusinessID:        Numbers(r, 15),
+		PartnerBusinessID: Numbers(r, 16),
 	}
 }

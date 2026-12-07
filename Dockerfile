@@ -3,12 +3,12 @@ ARG TARGETOS
 ARG TARGETARCH
 
 # Build the frontend container
-FROM --platform=linux/amd64 node:21-slim AS frontend
+FROM --platform=linux/amd64 node:24-slim AS frontend
 
 COPY . /app
 WORKDIR /app
 
-RUN npm i && npm run build
+RUN npm ci && npm run build
 
 # Build the runtime container
 FROM --platform=${BUILDPLATFORM:-linux/amd64} golang:1.27

@@ -27,12 +27,21 @@ type StartWebserverOptions struct {
 	BasicAuthPassword string
 	Rand              *rand.Rand
 	Dist              embed.FS
+	DisableLogger     bool
 }
 
 // StartWebserver starts the webserver
 func StartWebserver(opts StartWebserverOptions) {
+	app := NewApp(opts)
+	fmt.Println("Running Web server at", opts.Addr)
+	log.Fatal(app.Listen(opts.Addr))
+}
+
+func NewApp(opts StartWebserverOptions) *fiber.App {
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: true,
+		// Meta accepts documents up to 100MB.
+		BodyLimit: 110 * 1024 * 1024,
 	})
 
 	authMiddleware := func(c *fiber.Ctx) error {
@@ -49,7 +58,9 @@ func StartWebserver(opts StartWebserverOptions) {
 
 	app.Use(compress.New())
 	app.Use(cors.New())
-	app.Use(logger.New())
+	if !opts.DisableLogger {
+		app.Use(logger.New())
+	}
 
 	apiRoutes(app.Group("/api", authMiddleware))
 	mockRoutes(app.Group(""))
@@ -60,6 +71,5 @@ func StartWebserver(opts StartWebserverOptions) {
 		Root:       http.FS(opts.Dist),
 	}))
 
-	fmt.Println("Running Web server at", opts.Addr)
-	log.Fatal(app.Listen(opts.Addr))
+	return app
 }

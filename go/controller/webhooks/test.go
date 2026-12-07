@@ -21,7 +21,7 @@ func Test(c *fiber.Ctx) error {
 		return c.JSON(true)
 	}
 
-	err = webhook.NotivyMessage(message, true)
+	err = webhook.NotivyMessage(c.BaseURL(), message, true)
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,11 @@ import (
 type Template struct {
 	gorm.Model
 	Name string `json:"name"`
+	// Language is empty for templates made in the whatsapp-dev UI; those match any language code.
+	Language       string `json:"language"`
+	Category       string `json:"category" gorm:"default:UTILITY"`
+	Status         string `json:"status" gorm:"default:APPROVED"`
+	RejectedReason string `json:"rejectedReason"`
 	// FIXME different types of headers
 	Header                *string                `json:"header"`
 	Body                  string                 `json:"body"`
@@ -130,4 +135,14 @@ func (t *Template) Validate() error {
 	}
 
 	return nil
+}
+
+func DeleteTemplate(id uint) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		err := tx.Where("template_id = ?", id).Delete(&TemplateCustomButton{}).Error
+		if err != nil {
+			return err
+		}
+		return tx.Delete(&Template{}, id).Error
+	})
 }

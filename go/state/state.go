@@ -9,6 +9,12 @@ var (
 	PhoneNumberID      = State[string]{}
 	WebhookURL         = State[string]{}
 	WebhookVerifyToken = State[string]{}
+	AppID              = State[string]{}
+	WabaID             = State[string]{}
+	BusinessID         = State[string]{}
+	PartnerBusinessID  = State[string]{}
+	DisplayName        = State[string]{}
+	MetaUnreachable    = State[bool]{}
 )
 
 type State[T any] struct {
