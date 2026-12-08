@@ -146,7 +146,12 @@ export function SearchRow(props: {
 				type="search"
 				value={props.value}
 				onInput={(e) => props.onInput(e.currentTarget.value)}
-				onKeyDown={(e) => e.key === "Enter" && props.onEnter?.()}
+				onKeyDown={(e) => {
+					if (e.key !== "Enter" || !props.onEnter) return
+					// Without it the keypress lands in whatever onEnter focused, and submits a form there.
+					e.preventDefault()
+					props.onEnter()
+				}}
 				placeholder={props.placeholder}
 				class="flex-1 min-w-0 h-11 md:h-9.5 px-3 rounded-lg border border-solid border-field bg-white outline-none focus:border-teal-700"
 			/>

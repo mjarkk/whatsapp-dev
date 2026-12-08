@@ -25,6 +25,7 @@ import {
 } from "../shell/nav"
 import { PhoneFrame, PhoneHeader } from "../shell/phone"
 import { Modal } from "../shell/modal"
+import { field, FormActions, labelClass } from "../shell/form"
 import { ChevronLeftIcon, PlusIcon, TrashIcon } from "../shell/icons"
 
 const rejectReasons = [
@@ -384,10 +385,6 @@ function TemplateDetail(props: {
 	)
 }
 
-const field =
-	"w-full box-border h-10 px-3 rounded-lg border border-field bg-white text-stone-900 outline-none focus:border-teal-700"
-const labelClass = "flex flex-col gap-1.5 text-[13px] text-stone-600"
-
 const emptyForm = () => ({
 	name: "hello_world_2",
 	header: "",
@@ -495,21 +492,7 @@ function NewTemplate(props: {
 				>
 					Add a quick reply button
 				</button>
-				<div class="flex justify-end gap-2 mt-2">
-					<button
-						type="button"
-						onClick={close}
-						class="h-10 px-4 rounded-lg border border-field bg-white text-stone-900 cursor-pointer hover:bg-paper"
-					>
-						Cancel
-					</button>
-					<button
-						type="submit"
-						class="h-10 px-4 rounded-lg bg-teal-700 text-white font-semibold cursor-pointer hover:bg-teal-800"
-					>
-						Create
-					</button>
-				</div>
+				<FormActions onCancel={close} submit="Create" />
 			</form>
 		</Modal>
 	)

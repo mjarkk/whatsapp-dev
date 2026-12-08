@@ -755,3 +755,65 @@ func TestWebhookDeliveryLogFollowsHeldWebhooks(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func (e *testEnv) list(path string) []map[string]any {
+	e.t.Helper()
+	_, _, raw := e.do("GET", path, nil)
+	items := []map[string]any{}
+	if err := json.Unmarshal(raw, &items); err != nil {
+		e.t.Fatalf("%s: %v %s", path, err, raw)
+	}
+	return items
+}
+
+func TestDeleteConversation(t *testing.T) {
+	e := setup(t)
+	first := e.newConversation("Hallo")
+	e.webhook("messages")
+
+	status, _, raw := e.do("DELETE", fmt.Sprintf("/api/conversations/%v", first["ID"]), nil)
+	if status != 204 {
+		t.Fatalf("delete: %d %s", status, raw)
+	}
+	if left := e.list("/api/conversations"); len(left) != 0 {
+		t.Fatalf("conversations after delete = %v", left)
+	}
+
+	second := e.newConversation("Opnieuw")
+	if second["ID"] == first["ID"] || len(second["messages"].([]any)) != 1 {
+		t.Errorf("same number after delete = %v, want a new conversation with one message", second)
+	}
+}
+
+func TestResetEmptiesEverything(t *testing.T) {
+	e := setup(t)
+	e.newConversation("Hallo")
+	e.webhook("messages")
+	e.do("POST", "/api/templates", map[string]any{"name": "order_shipped", "body": "Shipped"})
+	e.do("POST", "/api/account/meta-unreachable", map[string]bool{"unreachable": true})
+	e.do("POST", "/api/conversations", map[string]string{"phoneNumber": testCustomer, "message": "held"})
+	lastBefore := webhook.Deliveries()[len(webhook.Deliveries())-1].ID
+
+	status, _, raw := e.do("POST", "/api/reset", nil)
+	if status != 204 {
+		t.Fatalf("reset: %d %s", status, raw)
+	}
+
+	if left := e.list("/api/conversations"); len(left) != 0 {
+		t.Errorf("conversations after reset = %v", left)
+	}
+	templates := e.list("/api/templates")
+	if len(templates) != 1 || templates[0]["name"] != "hello_world" {
+		t.Errorf("templates after reset = %v, want only the hello_world sample", templates)
+	}
+	_, account, _ := e.do("GET", "/api/account", nil)
+	if account["metaUnreachable"] != false || account["heldWebhooks"] != float64(0) {
+		t.Errorf("account after reset = %v", account)
+	}
+	for _, d := range webhook.Deliveries() {
+		if d.ID <= lastBefore {
+			t.Errorf("delivery %d survived the reset", d.ID)
+		}
+	}
+	e.noWebhook(200 * time.Millisecond)
+}

@@ -137,6 +137,24 @@ func (t *Template) Validate() error {
 	return nil
 }
 
+// SeedTemplates adds the hello_world sample when there are no templates.
+func SeedTemplates() error {
+	count := int64(0)
+	err := DB.Model(&Template{}).Count(&count).Error
+	if err != nil || count > 0 {
+		return err
+	}
+
+	header := "Hello World"
+	footer := "WhatsApp dev sample message"
+	return DB.Create(&Template{
+		Name:   "hello_world",
+		Body:   "Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by whatsapp dev. Thank you for taking the time to test with us.",
+		Header: &header,
+		Footer: &footer,
+	}).Error
+}
+
 func DeleteTemplate(id uint) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		err := tx.Where("template_id = ?", id).Delete(&TemplateCustomButton{}).Error

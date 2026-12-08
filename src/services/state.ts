@@ -90,6 +90,10 @@ export function upsertConversation(conversation: Conversation) {
 	}
 }
 
+export function removeConversation(id: number) {
+	setStore("conversations", (list) => list.filter((c) => c.ID !== id))
+}
+
 export function addMessage(message: Message) {
 	const idx = store.conversations.findIndex(
 		(c) => c.ID === message.conversationId,

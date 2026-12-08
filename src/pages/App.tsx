@@ -16,25 +16,28 @@ export function App() {
 		loadDeliveries()
 	}
 
+	const reloadAll = () => {
+		load()
+		bump("account")
+		bump("templates")
+	}
+
 	onMount(() => {
 		load()
 
-		const ws = new EventsWebsocket(
-			(data) => {
-				if (data.type === "message") {
-					addMessage(data.message)
-				} else if (data.type === "webhook") {
-					upsertDelivery(data.webhook)
-				} else if (data.type === "account" || data.type === "templates") {
-					bump(data.type)
-				}
-			},
-			() => {
-				load()
-				bump("account")
-				bump("templates")
-			},
-		)
+		const ws = new EventsWebsocket((data) => {
+			if (data.type === "message") {
+				addMessage(data.message)
+			} else if (data.type === "webhook") {
+				upsertDelivery(data.webhook)
+			} else if (data.type === "account" || data.type === "templates") {
+				bump(data.type)
+			} else if (data.type === "conversations") {
+				reloadConversations()
+			} else if (data.type === "reset") {
+				reloadAll()
+			}
+		}, reloadAll)
 		ws.start()
 		onCleanup(() => ws.close())
 	})

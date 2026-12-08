@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/mjarkk/whatsapp-dev/go/controller/websocket"
 	. "github.com/mjarkk/whatsapp-dev/go/db"
 	"github.com/mjarkk/whatsapp-dev/go/lib/webhook"
 	"github.com/mjarkk/whatsapp-dev/go/models"
@@ -221,6 +222,19 @@ func Update(c *fiber.Ctx) error {
 	}
 
 	return respondConversation(c, conversation.ID)
+}
+
+func Delete(c *fiber.Ctx) error {
+	conversation, err := getConversationFromParam(c)
+	if err != nil {
+		return err
+	}
+	err = models.DeleteConversation(conversation.ID)
+	if err != nil {
+		return err
+	}
+	websocket.SendJSON(fiber.Map{"type": "conversations"})
+	return c.SendStatus(fiber.StatusNoContent)
 }
 
 // Age lets the 24 hour customer service window expire without waiting.

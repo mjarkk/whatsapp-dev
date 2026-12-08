@@ -50,6 +50,18 @@ func SetMetaUnreachable(unreachable bool) {
 	}()
 }
 
+// Reset empties the delivery log and brings Meta back up, dropping the held webhooks instead of delivering them.
+func Reset() {
+	heldLock.Lock()
+	held = nil
+	state.MetaUnreachable.Set(false)
+	heldLock.Unlock()
+
+	deliveriesLock.Lock()
+	deliveries = nil
+	deliveriesLock.Unlock()
+}
+
 func HeldCount() int {
 	heldLock.Lock()
 	defer heldLock.Unlock()

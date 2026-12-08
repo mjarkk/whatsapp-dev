@@ -53,6 +53,17 @@ export function Account() {
 		setData(await response.json())
 	}
 
+	const reset = async () => {
+		if (
+			!confirm(
+				"Delete every conversation, template, media file and webhook, and undo the onboarding?",
+			)
+		)
+			return
+		await post("/api/reset", {})
+		toast.success("Everything is reset")
+	}
+
 	const account = () => data()?.account
 	const connected = () => !data()?.disconnected
 	const connection = () => {
@@ -106,6 +117,7 @@ export function Account() {
 						</Show>
 					</SectionLink>
 					<SectionLink to="other-webhooks" label="Other webhooks" />
+					<SectionLink to="reset" label="Reset" />
 				</nav>
 				<div class="mt-auto p-4 border-t border-line flex flex-col gap-1">
 					<span class="font-semibold">{info.displayName}</span>
@@ -268,6 +280,27 @@ export function Account() {
 							</p>
 						</div>
 						<DeliveryList phoneNumber="" />
+					</section>
+
+					<section
+						id="reset"
+						class={cn(card, "flex flex-wrap items-center gap-3")}
+					>
+						<div class="flex-1 min-w-[240px] flex flex-col gap-0.5">
+							<h2 class="m-0 text-[17px] font-bold">Reset everything</h2>
+							<p class="m-0 text-[13px] text-stone-600">
+								Deletes all conversations, templates, media and the webhook log,
+								and undoes the Embedded Signup onboarding, so tokens it issued
+								stop working. The identifiers and secrets above stay.
+							</p>
+						</div>
+						<button
+							type="button"
+							onClick={reset}
+							class="h-10 px-4 rounded-lg border border-red-200 bg-red-50 text-red-800 font-semibold cursor-pointer hover:bg-red-100"
+						>
+							Reset everything
+						</button>
 					</section>
 				</div>
 			</main>

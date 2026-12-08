@@ -1,5 +1,9 @@
 import { fetch, post } from "@/services/fetch"
-import { upsertConversation, type Conversation } from "@/services/state"
+import {
+	removeConversation,
+	upsertConversation,
+	type Conversation,
+} from "@/services/state"
 
 async function apply(response: Response): Promise<Conversation> {
 	const conversation: Conversation = await response.json()
@@ -7,14 +11,14 @@ async function apply(response: Response): Promise<Conversation> {
 	return conversation
 }
 
-export async function startConversation(
-	phoneNumber: string,
-	profileName: string,
-	message = "Hello world!",
-) {
-	return apply(
-		await post("/api/conversations", { phoneNumber, profileName, message }),
-	)
+export interface ConversationDraft {
+	phoneNumber: string
+	profileName: string
+	message: string
+}
+
+export async function startConversation(draft: ConversationDraft) {
+	return apply(await post("/api/conversations", draft))
 }
 
 export async function sendText(
@@ -59,6 +63,11 @@ export async function updateConversation(
 			body: JSON.stringify(data),
 		}),
 	)
+}
+
+export async function deleteConversation(conversation: Conversation) {
+	await fetch(`/api/conversations/${conversation.ID}`, { method: "DELETE" })
+	removeConversation(conversation.ID)
 }
 
 export async function expireServiceWindow(conversation: Conversation) {

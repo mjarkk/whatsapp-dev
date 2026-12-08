@@ -7,6 +7,7 @@ import (
 	"github.com/mjarkk/whatsapp-dev/go/controller/templates"
 	"github.com/mjarkk/whatsapp-dev/go/controller/webhooks"
 	"github.com/mjarkk/whatsapp-dev/go/controller/websocket"
+	"github.com/mjarkk/whatsapp-dev/go/lib/webhook"
 	"github.com/mjarkk/whatsapp-dev/go/models"
 	"github.com/mjarkk/whatsapp-dev/go/state"
 )
@@ -55,6 +56,7 @@ func apiRoutes(r fiber.Router) {
 	r.Post("/conversations", conversations.Create)
 	r.Post("/conversations/:id", conversations.CreateMessage)
 	r.Patch("/conversations/:id", conversations.Update)
+	r.Delete("/conversations/:id", conversations.Delete)
 	r.Post("/conversations/:id/media", conversations.CreateMediaMessage)
 	r.Post("/conversations/:id/age", conversations.Age)
 	r.Post("/conversations/:id/btnQuickReply/:btnId", conversations.BtnQuickReply)
@@ -81,4 +83,14 @@ func apiRoutes(r fiber.Router) {
 
 	r.Get("/webhooks", webhooks.Index)
 	r.Post("/webhook/test", webhooks.Test)
+
+	r.Post("/reset", func(c *fiber.Ctx) error {
+		err := models.Reset()
+		if err != nil {
+			return err
+		}
+		webhook.Reset()
+		websocket.SendJSON(fiber.Map{"type": "reset"})
+		return c.SendStatus(fiber.StatusNoContent)
+	})
 }

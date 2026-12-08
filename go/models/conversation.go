@@ -158,6 +158,20 @@ func FindOrCreateConversation(number string, profileName string) (*Conversation,
 	return conversation, DB.Create(conversation).Error
 }
 
+func DeleteConversation(id uint) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		err := tx.Where("conversation_id = ?", id).Delete(&MessageButton{}).Error
+		if err != nil {
+			return err
+		}
+		err = tx.Where("conversation_id = ?", id).Delete(&Message{}).Error
+		if err != nil {
+			return err
+		}
+		return tx.Delete(&Conversation{}, id).Error
+	})
+}
+
 func (m *Message) CreateOrAppend(number string) error {
 	conversation, err := FindOrCreateConversation(number, "")
 	if err != nil {

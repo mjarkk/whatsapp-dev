@@ -42,7 +42,7 @@ export function ConversationList(props: {
 	selectedId?: number
 	searchRef: (el: HTMLInputElement) => void
 	onSearchEnter: () => void
-	onRandom: () => void
+	onNew: () => void
 	startNumber?: string
 	onStart: () => void
 }) {
@@ -63,7 +63,7 @@ export function ConversationList(props: {
 				ref={props.searchRef}
 				placeholder={`Search ${props.total} conversations`}
 				action={
-					<IconButton label="New random customer" onClick={props.onRandom}>
+					<IconButton label="New conversation" onClick={props.onNew}>
 						<PlusIcon />
 					</IconButton>
 				}
@@ -106,7 +106,7 @@ export function ConversationList(props: {
 				<Show when={props.items.length === 0 && !props.startNumber}>
 					<p class="m-0 px-4 py-6 text-stone-600 anim-fade-in">
 						{props.total === 0
-							? "No conversations yet. Press + to start one as a random customer."
+							? "No conversations yet. Press + to start one."
 							: "No conversation matches."}
 					</p>
 				</Show>

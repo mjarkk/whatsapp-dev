@@ -15,7 +15,8 @@ import { randomPhoneNumber, randomProfileName } from "@/lib/random"
 import type { Conversation } from "@/services/state"
 import { ConversationList, type ChatFilter } from "./list"
 import { ChatView } from "./chat"
-import { startConversation } from "./actions"
+import { startConversation, type ConversationDraft } from "./actions"
+import { NewConversation } from "./newConversation"
 
 const filters: Record<ChatFilter, (c: Conversation) => boolean> = {
 	all: () => true,
@@ -27,6 +28,7 @@ const filters: Record<ChatFilter, (c: Conversation) => boolean> = {
 export function Chats(props: { selectedId?: number }) {
 	const [filter, setFilter] = createSignal<ChatFilter>("all")
 	const [query, setQuery] = createSignal("")
+	const [draft, setDraft] = createSignal<ConversationDraft>()
 	let search!: HTMLInputElement
 
 	const all = createMemo(() =>
@@ -78,8 +80,16 @@ export function Chats(props: { selectedId?: number }) {
 		return position !== -1 && target ? href("chats", target.ID) : undefined
 	}
 
-	const open = async (phoneNumber: string, name: string) => {
-		const conversation = await startConversation(phoneNumber, name)
+	const compose = (phoneNumber = randomPhoneNumber()) =>
+		setDraft({
+			phoneNumber,
+			profileName: randomProfileName(),
+			message: "Hello world!",
+		})
+
+	const start = async (draft: ConversationDraft) => {
+		const conversation = await startConversation(draft)
+		setDraft(undefined)
 		setQuery("")
 		setFilter("all")
 		navigate("chats", conversation.ID)
@@ -127,13 +137,16 @@ export function Chats(props: { selectedId?: number }) {
 				onSearchEnter={() => {
 					const first = items()[0]
 					if (first) navigate("chats", first.ID)
-					else if (startNumber()) open(startNumber()!, randomProfileName())
+					else if (startNumber()) compose(startNumber())
 				}}
-				onRandom={() => open(randomPhoneNumber(), randomProfileName())}
+				onNew={() => compose()}
 				startNumber={startNumber()}
-				onStart={() =>
-					startNumber() && open(startNumber()!, randomProfileName())
-				}
+				onStart={() => startNumber() && compose(startNumber())}
+			/>
+			<NewConversation
+				draft={draft()}
+				close={() => setDraft(undefined)}
+				start={start}
 			/>
 			<Show
 				when={current()?.ID}
@@ -141,7 +154,7 @@ export function Chats(props: { selectedId?: number }) {
 				fallback={
 					<Show when={wide()}>
 						<div class="vt-detail flex-1 flex items-center justify-center text-stone-600 p-6 text-center">
-							Press + to start a conversation as a random customer.
+							Press + to start a conversation.
 						</div>
 					</Show>
 				}
