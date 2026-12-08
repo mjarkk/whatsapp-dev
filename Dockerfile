@@ -1,17 +1,17 @@
-ARG BUILDPLATFORM
-ARG TARGETOS
-ARG TARGETARCH
-
-# Build the frontend container
-FROM --platform=linux/amd64 node:24-slim AS frontend
+# The frontend build output is platform independent, so build it once natively
+FROM --platform=$BUILDPLATFORM node:24-slim AS frontend
 
 COPY . /app
 WORKDIR /app
 
 RUN npm ci && npm run build
 
-# Build the runtime container
-FROM --platform=${BUILDPLATFORM:-linux/amd64} golang:1.27
+# Cross compile on the build platform instead of emulating the target
+FROM --platform=$BUILDPLATFORM golang:1.27 AS backend
+
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
 
 WORKDIR /usr/src/app
 
@@ -22,8 +22,17 @@ COPY go go
 COPY main.go .
 COPY --from=frontend /app/dist dist
 
-RUN go build -o /usr/bin/app && \
-    rm -rf go main.go go.mod go.sum dist
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o /app
+
+FROM scratch
+
+# Needed for https webhook URLs and SMTP over TLS
+COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=backend /app /usr/bin/app
+
+# db.sqlite is created in the working directory
+WORKDIR /usr/src/app
 
 EXPOSE 1090/tcp
 

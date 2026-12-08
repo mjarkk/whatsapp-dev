@@ -82,8 +82,7 @@ func Validate() error {
 }
 
 func makeWebhookRequestWithRandomForcedRetries(payload []byte) error {
-	randomSleepDuration := rand.Intn(int(time.Millisecond * 1500))
-	time.Sleep(time.Duration(randomSleepDuration))
+	time.Sleep(time.Duration(rand.Int63n(int64(time.Millisecond * 1500))))
 
 	err := makeWebhookRequest(payload)
 	if err != nil {
@@ -96,8 +95,7 @@ func makeWebhookRequestWithRandomForcedRetries(payload []byte) error {
 	// Yolo retry 20% of all request.
 	// Facebooks api also does this and can be a source of bugs hence why we also do this.
 
-	randomSleepDuration = rand.Intn(int(time.Second * 10))
-	time.Sleep(time.Duration(randomSleepDuration))
+	time.Sleep(time.Duration(rand.Int63n(int64(time.Second * 10))))
 
 	err = makeWebhookRequest(payload)
 	if err != nil {
@@ -110,8 +108,7 @@ func makeWebhookRequestWithRandomForcedRetries(payload []byte) error {
 	// Yolo retry 10% of all request (this should be 2% of the time in total).
 	// Same reason as above
 
-	randomSleepDuration = rand.Intn(int(time.Minute))
-	time.Sleep(time.Duration(randomSleepDuration))
+	time.Sleep(time.Duration(rand.Int63n(int64(time.Minute))))
 
 	return makeWebhookRequest(payload)
 }
