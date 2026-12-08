@@ -13,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/filesystem"
 	"github.com/gofiber/fiber/v2/middleware/logger"
+	"github.com/mjarkk/whatsapp-dev/go/controller/cli"
 )
 
 // ErrorResponse is the response send by the server when an error occurs
@@ -63,6 +64,8 @@ func NewApp(opts StartWebserverOptions) *fiber.App {
 	}
 
 	apiRoutes(app.Group("/api", authMiddleware))
+	app.Get("/docs", authMiddleware, cli.Docs)
+	cli.Routes(app.Group("/cli", authMiddleware))
 	mockRoutes(app.Group(""))
 
 	app.Group("", authMiddleware, filesystem.New(filesystem.Config{

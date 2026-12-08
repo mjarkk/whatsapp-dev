@@ -94,6 +94,9 @@ func (e *testEnv) do(method, path string, body any, headers ...string) (int, map
 	case nil:
 	case *multipartBody:
 		reader, contentType = b.buf, b.contentType
+	case string:
+		// What curl -d sends.
+		reader, contentType = strings.NewReader(b), "application/x-www-form-urlencoded"
 	default:
 		encoded, _ := json.Marshal(b)
 		reader, contentType = bytes.NewReader(encoded), "application/json"

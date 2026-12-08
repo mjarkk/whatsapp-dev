@@ -3,6 +3,7 @@ package conversations
 import (
 	"errors"
 	"io"
+	"mime/multipart"
 	"strings"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/mjarkk/whatsapp-dev/go/lib/webhook"
 	"github.com/mjarkk/whatsapp-dev/go/models"
 	"github.com/mjarkk/whatsapp-dev/go/utils/phonenumber"
-	"gorm.io/gorm"
 )
 
 func Index(c *fiber.Ctx) error {
@@ -60,22 +60,10 @@ func Create(c *fiber.Ctx) error {
 		}
 	}
 
-	message := models.Message{
-		ConversationID: conversation.ID,
-		WhatsappID:     parsedPhoneNumber.WhatsappMessageID,
-		Direction:      models.DirectionOut,
-		Type:           models.MessageTypeText,
-		Message:        request.Message,
-		Timestamp:      time.Now().Unix(),
-	}
-	err = DB.Create(&message).Error
-	if err != nil {
-		return err
-	}
-
-	webhook.NotivyMessage(c.BaseURL(), message, false)
-
-	return respondConversation(c, conversation.ID)
+	return addMessage(c, conversation, models.Message{
+		Type:    models.MessageTypeText,
+		Message: request.Message,
+	}, false)
 }
 
 func getConversationFromParam(c *fiber.Ctx) (*models.Conversation, error) {
@@ -101,7 +89,9 @@ func respondConversation(c *fiber.Ctx, id uint) error {
 	return c.JSON(conversation)
 }
 
-func addMessage(c *fiber.Ctx, conversation *models.Conversation, message models.Message, fromBusinessApp bool) error {
+// AddMessage stores and announces a message the customer wrote, or with fromBusinessApp one the
+// business wrote in the WhatsApp Business app. baseURL is where media urls in the webhook point to.
+func AddMessage(baseURL string, conversation *models.Conversation, message models.Message, fromBusinessApp bool) (models.Message, error) {
 	message.ConversationID = conversation.ID
 	message.WhatsappID = phonenumber.CreateWhatsappID(conversation.PhoneNumber)
 	message.Timestamp = time.Now().Unix()
@@ -114,15 +104,23 @@ func addMessage(c *fiber.Ctx, conversation *models.Conversation, message models.
 
 	err := DB.Create(&message).Error
 	if err != nil {
-		return err
+		return message, err
 	}
+	websocket.SendMessage(message)
 
 	if fromBusinessApp {
-		webhook.NotifyEcho(c.BaseURL(), message)
+		webhook.NotifyEcho(baseURL, message)
 	} else {
-		webhook.NotivyMessage(c.BaseURL(), message, false)
+		webhook.NotivyMessage(baseURL, message, false)
 	}
+	return message, nil
+}
 
+func addMessage(c *fiber.Ctx, conversation *models.Conversation, message models.Message, fromBusinessApp bool) error {
+	_, err := AddMessage(c.BaseURL(), conversation, message, fromBusinessApp)
+	if err != nil {
+		return err
+	}
 	return respondConversation(c, conversation.ID)
 }
 
@@ -160,14 +158,24 @@ func CreateMediaMessage(c *fiber.Ctx) error {
 	if err != nil {
 		return errors.New("missing file")
 	}
-	file, err := header.Open()
+	message, err := MediaMessage(header, c.FormValue("caption"))
 	if err != nil {
 		return err
+	}
+
+	return addMessage(c, conversation, message, c.FormValue("fromBusinessApp") == "true")
+}
+
+// MediaMessage stores the upload as media: an image message for image/* types, a document otherwise.
+func MediaMessage(header *multipart.FileHeader, caption string) (models.Message, error) {
+	file, err := header.Open()
+	if err != nil {
+		return models.Message{}, err
 	}
 	defer file.Close()
 	data, err := io.ReadAll(file)
 	if err != nil {
-		return err
+		return models.Message{}, err
 	}
 
 	mimeType := header.Header.Get(fiber.HeaderContentType)
@@ -176,12 +184,12 @@ func CreateMediaMessage(c *fiber.Ctx) error {
 	}
 	media, err := models.CreateMedia(data, mimeType, header.Filename)
 	if err != nil {
-		return err
+		return models.Message{}, err
 	}
 
 	message := models.Message{
 		Type:     models.MessageTypeDocument,
-		Message:  c.FormValue("caption"),
+		Message:  caption,
 		MediaID:  &media.MetaID,
 		MimeType: &media.MimeType,
 		Filename: &media.Filename,
@@ -190,8 +198,7 @@ func CreateMediaMessage(c *fiber.Ctx) error {
 		message.Type = models.MessageTypeImage
 		message.Filename = nil
 	}
-
-	return addMessage(c, conversation, message, c.FormValue("fromBusinessApp") == "true")
+	return message, nil
 }
 
 func Update(c *fiber.Ctx) error {
@@ -246,32 +253,15 @@ func Age(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if request.Hours <= 0 {
-		return errors.New("hours must be positive")
-	}
 
 	conversation, err := getConversationFromParam(c)
 	if err != nil {
 		return err
 	}
-	last, err := conversation.LastCustomerMessageAt()
+	err = conversation.Age(request.Hours)
 	if err != nil {
 		return err
 	}
-	if last.IsZero() {
-		return errors.New("the customer never wrote in this conversation")
-	}
-
-	shift := last.Unix() - time.Now().Add(-time.Duration(request.Hours)*time.Hour).Unix()
-	if shift > 0 {
-		err = DB.Model(&models.Message{}).
-			Where("conversation_id = ?", conversation.ID).
-			Update("timestamp", gorm.Expr("timestamp - ?", shift)).Error
-		if err != nil {
-			return err
-		}
-	}
-
 	return respondConversation(c, conversation.ID)
 }
 
@@ -294,9 +284,5 @@ func BtnQuickReply(c *fiber.Ctx) error {
 		return errors.New("button does not belong to conversation")
 	}
 
-	return addMessage(c, conversation, models.Message{
-		Type:    models.MessageTypeButton,
-		Message: button.Text,
-		Payload: button.Payload,
-	}, false)
+	return addMessage(c, conversation, button.Reply(), false)
 }

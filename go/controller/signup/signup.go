@@ -157,9 +157,19 @@ func Complete(c *fiber.Ctx) error {
 		return errors.New("invalid app id")
 	}
 
-	err = onboarding.Onboard(request.ShareHistory)
+	code, err := Finish(request.ShareHistory, request.RedirectURI)
 	if err != nil {
 		return err
+	}
+	return c.JSON(fiber.Map{"code": code})
+}
+
+// Finish onboards the number as finishing the signup dialog does and returns the code the app exchanges
+// for a business token. The exchange must pass the same redirectURI, which is empty for popup signups.
+func Finish(shareHistory bool, redirectURI string) (string, error) {
+	err := onboarding.Onboard(shareHistory)
+	if err != nil {
+		return "", err
 	}
 
 	code := "AQ" + randomString(96)
@@ -169,10 +179,9 @@ func Complete(c *fiber.Ctx) error {
 			delete(codes, oldCode)
 		}
 	}
-	codes[code] = &issuedCode{expires: time.Now().Add(codeLifetime), redirectURI: request.RedirectURI}
+	codes[code] = &issuedCode{expires: time.Now().Add(codeLifetime), redirectURI: redirectURI}
 	codesLock.Unlock()
-
-	return c.JSON(fiber.Map{"code": code})
+	return code, nil
 }
 
 // ExchangeCode https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider
