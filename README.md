@@ -115,7 +115,8 @@ An app can also send the browser to the dialog itself, as in Meta's [manual logi
 
 - **Meta panel**: disconnect the account with a reason (sends `account_update` `PARTNER_REMOVED`, revokes the business tokens (error `190`) and makes sends with the static token fail with `133010`), reconnect, and the **Meta unreachable** switch (Graph answers HTTP 503 with error code 2 and webhooks are held until you switch it off, then delivered in order).
 - **Message templates**: Approve or Reject a pending template (sends `message_template_status_update`).
-- **Conversations**: write as the customer or as the business from the WhatsApp Business app (sends `smb_message_echoes`), send images and documents with 📎, edit the profile name, **Last message 25h ago** to close the customer service window, and **Fail outgoing (131026)** to make every message to that customer fail.
+- **Conversations**: start one with **+** (a random customer you can edit before it is created), delete one from its **Simulate** menu, write as the customer or as the business from the WhatsApp Business app (sends `smb_message_echoes`), send images and documents with 📎, edit the profile name, **Last message 25h ago** to close the customer service window, and **Fail outgoing (131026)** to make every message to that customer fail.
+- **Reset everything** (Account page): deletes all conversations, templates, media and the webhook log and undoes the Embedded Signup onboarding. The `hello_world` template is created again; identifiers and secrets stay.
 
 ## Switching an app to the real Meta API
 

@@ -148,21 +148,9 @@ func main() {
 		panic(err)
 	}
 
-	templatesCount := int64(0)
-	err = DB.Model(&models.Template{}).Count(&templatesCount).Error
+	err = models.SeedTemplates()
 	if err != nil {
 		panic(err)
-	}
-
-	if templatesCount == 0 {
-		header := "Hello World"
-		footer := "WhatsApp dev sample message"
-		DB.Create(&models.Template{
-			Name:   "hello_world",
-			Body:   "Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by whatsapp dev. Thank you for taking the time to test with us.",
-			Header: &header,
-			Footer: &footer,
-		})
 	}
 
 	go func() {
