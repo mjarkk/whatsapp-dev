@@ -59,6 +59,29 @@ func (c *Conversation) LastCustomerMessageAt() (time.Time, error) {
 	return time.Unix(*ts, 0), nil
 }
 
+// Age moves every message back in time so the customer's last message is hours old, which closes the
+// 24 hour customer service window without waiting. It never moves messages forward.
+func (c *Conversation) Age(hours int) error {
+	if hours <= 0 {
+		return errors.New("hours must be positive")
+	}
+	last, err := c.LastCustomerMessageAt()
+	if err != nil {
+		return err
+	}
+	if last.IsZero() {
+		return errors.New("the customer never wrote in this conversation")
+	}
+
+	shift := last.Unix() - time.Now().Add(-time.Duration(hours)*time.Hour).Unix()
+	if shift <= 0 {
+		return nil
+	}
+	return DB.Model(&Message{}).
+		Where("conversation_id = ?", c.ID).
+		Update("timestamp", gorm.Expr("timestamp - ?", shift)).Error
+}
+
 type Message struct {
 	gorm.Model
 	ConversationID uint            `json:"conversationId"`
@@ -86,6 +109,11 @@ type MessageButton struct {
 	MessageID      uint    `json:"messageId"`
 	Text           string  `json:"text"`
 	Payload        *string `json:"payload"`
+}
+
+// Reply is the message the customer sends by tapping the button.
+func (b MessageButton) Reply() Message {
+	return Message{Type: MessageTypeButton, Message: b.Text, Payload: b.Payload}
 }
 
 // Direction is seen from the customer's phone: "in" is a message the business sent to the customer.

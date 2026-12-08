@@ -142,27 +142,32 @@ func SetStatus(c *fiber.Ctx) error {
 		return err
 	}
 
-	switch request.Status {
+	err = UpdateStatus(&template, request.Status, request.Reason)
+	if err != nil {
+		return err
+	}
+	return c.JSON(template)
+}
+
+// UpdateStatus accepts APPROVED, REJECTED and PENDING; reason only counts for REJECTED and defaults
+// to INVALID_FORMAT there. The app gets a message_template_status_update.
+func UpdateStatus(template *models.Template, status string, reason string) error {
+	switch status {
 	case "APPROVED", "PENDING":
 		template.RejectedReason = ""
 	case "REJECTED":
-		template.RejectedReason = request.Reason
+		template.RejectedReason = reason
 		if template.RejectedReason == "" {
 			template.RejectedReason = "INVALID_FORMAT"
 		}
 	default:
 		return errors.New("status must be one of APPROVED, REJECTED or PENDING")
 	}
-	template.Status = request.Status
+	template.Status = status
 
-	err = DB.Model(&template).Select("status", "rejected_reason").Updates(&template).Error
+	err := DB.Model(template).Select("status", "rejected_reason").Updates(template).Error
 	if err != nil {
 		return err
 	}
-
-	err = webhook.NotifyTemplateStatus(template)
-	if err != nil {
-		return err
-	}
-	return c.JSON(template)
+	return webhook.NotifyTemplateStatus(*template)
 }

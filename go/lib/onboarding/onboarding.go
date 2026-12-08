@@ -2,6 +2,7 @@
 package onboarding
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/mjarkk/whatsapp-dev/go/controller/websocket"
@@ -56,6 +57,9 @@ var DisconnectReasons = map[string]string{
 // WhatsApp Business app, for which Meta sends PARTNER_REMOVED without disconnection_info.
 // Tokens from Embedded Signup are revoked; the static token keeps working for non phone number calls.
 func Disconnect(reason string) error {
+	if _, ok := DisconnectReasons[reason]; reason != "" && !ok {
+		return fmt.Errorf("unknown disconnect reason %q", reason)
+	}
 	var disconnection *webhook.Disconnection
 	if reason != "" {
 		disconnection = &webhook.Disconnection{Reason: reason, InitiatedBy: DisconnectReasons[reason]}

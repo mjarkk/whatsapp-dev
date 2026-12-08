@@ -118,6 +118,24 @@ An app can also send the browser to the dialog itself, as in Meta's [manual logi
 - **Conversations**: start one with **+** (a random customer you can edit before it is created), delete one from its **Simulate** menu, write as the customer or as the business from the WhatsApp Business app (sends `smb_message_echoes`), send images and documents with 📎, edit the profile name, **Last message 25h ago** to close the customer service window, and **Fail outgoing (131026)** to make every message to that customer fail.
 - **Reset everything** (Account page): deletes all conversations, templates, media and the webhook log and undoes the Embedded Signup onboarding. The `hello_world` template is created again; identifiers and secrets stay.
 
+## Testing without the UI: the curl API
+
+Everything the web UI simulates can also be done with short curl commands under `/cli`, so you, a script or a coding agent like Claude can test an app without clicking through the UI. Bodies are raw text, so you never set a content type or write JSON, and the answers are plain text.
+
+```sh
+curl localhost:1090/cli/info                                        # the token, ids and webhook settings the app needs
+curl -d 'Hi, is my order ready?' 'localhost:1090/cli/31612345678?wait=10'   # the customer writes and waits for the app's reply
+curl -d 'Track order' localhost:1090/cli/31612345678/tap            # the customer taps a quick reply button
+curl localhost:1090/cli/31612345678                                 # the whole conversation
+curl localhost:1090/cli/webhooks                                    # what the app received and how it answered
+```
+
+The full reference is Markdown at http://localhost:1090/docs, written so you can hand it to an agent as is. For Claude Code, add something like this to the app's `CLAUDE.md`:
+
+```md
+whatsapp-dev runs at http://localhost:1090. To test WhatsApp flows, read http://localhost:1090/docs and use its curl API.
+```
+
 ## Switching an app to the real Meta API
 
 Change only these:

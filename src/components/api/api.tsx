@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, createUniqueId, For, Show } from "solid-js"
 import { getUrl } from "@/services/fetch"
 import { toast } from "@/services/toast"
 import { conversations, info } from "@/services/state"
@@ -44,6 +44,51 @@ const absolute = (path: string) => new URL(getUrl(path), location.href)
 interface Result {
 	status: number
 	body: string
+}
+
+function AgentDocs(props: { class?: string }) {
+	const titleId = createUniqueId()
+	const docs = () => absolute("/docs").toString()
+	const instruction = () =>
+		`whatsapp-dev runs at ${absolute("/").origin}. To test WhatsApp flows, read ${docs()} and use its curl API.`
+
+	const copy = async () => {
+		await navigator.clipboard.writeText(instruction())
+		toast.success("Instruction copied")
+	}
+
+	return (
+		<section
+			aria-labelledby={titleId}
+			class={cn(
+				"flex flex-col gap-2 p-3.5 rounded-xl bg-white border border-line text-[13px] text-stone-600",
+				props.class,
+			)}
+		>
+			<h2 id={titleId} class="m-0 text-sm font-semibold text-stone-900">
+				For coding agents
+			</h2>
+			<p class="m-0">
+				Claude and other agents can play the customer, the business app and Meta
+				without this UI, with short curl commands. The docs are Markdown at{" "}
+				<a
+					href={docs()}
+					target="_blank"
+					class="font-mono text-teal-700 underline-offset-2 hover:underline"
+				>
+					/docs
+				</a>
+				.
+			</p>
+			<button
+				type="button"
+				onClick={copy}
+				class="self-start h-8 px-2.5 rounded-md bg-stone-900 text-white text-xs cursor-pointer hover:bg-stone-700"
+			>
+				Copy instruction for CLAUDE.md
+			</button>
+		</section>
+	)
 }
 
 export function ApiExamples(props: { selectedId?: number }) {
@@ -111,6 +156,7 @@ export function ApiExamples(props: { selectedId?: number }) {
 						)}
 					</For>
 				</div>
+				<AgentDocs class="m-3" />
 			</Sidebar>
 
 			<main class="vt-detail flex-1 min-w-0 h-full overflow-y-auto">
@@ -240,6 +286,8 @@ export function ApiExamples(props: { selectedId?: number }) {
 								</div>
 							)}
 						</Show>
+
+						<AgentDocs class="md:hidden" />
 					</form>
 				</div>
 			</main>

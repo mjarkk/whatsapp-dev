@@ -1,8 +1,6 @@
 package account
 
 import (
-	"fmt"
-
 	"github.com/gofiber/fiber/v2"
 	"github.com/mjarkk/whatsapp-dev/go/controller/websocket"
 	"github.com/mjarkk/whatsapp-dev/go/lib/onboarding"
@@ -31,9 +29,6 @@ func Disconnect(c *fiber.Ctx) error {
 	err := c.BodyParser(&request)
 	if err != nil {
 		return err
-	}
-	if _, ok := onboarding.DisconnectReasons[request.Reason]; request.Reason != "" && !ok {
-		return fmt.Errorf("unknown disconnect reason %q", request.Reason)
 	}
 	err = onboarding.Disconnect(request.Reason)
 	if err != nil {
@@ -69,4 +64,24 @@ func SetMetaUnreachable(c *fiber.Ctx) error {
 	webhook.SetMetaUnreachable(request.Unreachable)
 	websocket.SendJSON(map[string]string{"type": "account"})
 	return Get(c)
+}
+
+// ResetEverything deletes all conversations, templates, media and the webhook log and undoes the
+// onboarding; identifiers and secrets stay.
+func ResetEverything() error {
+	err := models.Reset()
+	if err != nil {
+		return err
+	}
+	webhook.Reset()
+	websocket.SendJSON(fiber.Map{"type": "reset"})
+	return nil
+}
+
+func Reset(c *fiber.Ctx) error {
+	err := ResetEverything()
+	if err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
 }
