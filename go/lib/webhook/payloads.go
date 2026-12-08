@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -253,18 +254,25 @@ func SendHistory(baseURL string, shared bool) error {
 			},
 			"threads": threads,
 		}}}, true)
-		if err != nil {
+		if !keepSyncing(err) {
 			return err
 		}
 	}
 
 	for _, followUp := range mediaFollowUps {
 		err = sendForNumber("history", M{"messages": []M{followUp}}, true)
-		if err != nil {
+		if !keepSyncing(err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// keepSyncing is false when the app cannot be reached; when it rejects one chunk, Meta still sends
+// the rest, and the failure is in the delivery log.
+func keepSyncing(err error) bool {
+	var rejected *ResponseError
+	return err == nil || errors.As(err, &rejected)
 }
 
 // historyMessage turns media into a media_placeholder; customer media of the last 14 days

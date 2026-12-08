@@ -79,5 +79,6 @@ func apiRoutes(r fiber.Router) {
 	r.Post("/account/reconnect", account.Reconnect)
 	r.Post("/account/meta-unreachable", account.SetMetaUnreachable)
 
+	r.Get("/webhooks", webhooks.Index)
 	r.Post("/webhook/test", webhooks.Test)
 }

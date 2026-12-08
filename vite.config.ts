@@ -1,11 +1,10 @@
 import { defineConfig } from "vite"
 import unocss from "unocss/vite"
-import Icons from "unplugin-icons/vite"
-import react from "@vitejs/plugin-react"
+import solid from "vite-plugin-solid"
 import path from "path"
 
 export default defineConfig({
-	plugins: [Icons({ compiler: "jsx", jsx: "react" }), unocss(), react()],
+	plugins: [unocss(), solid()],
 	resolve: {
 		alias: {
 			"@": path.resolve(__dirname, "./src"),

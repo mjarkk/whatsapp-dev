@@ -1,18 +1,13 @@
-import { create } from "zustand"
+import { createStore } from "solid-js/store"
 
 type Topic = "account" | "templates"
 
-interface EventsState {
-	versions: Record<Topic, number>
-	bump: (topic: Topic) => void
-}
-
 // Components refetch when the server says their data changed outside the UI.
-export const useEventsStore = create<EventsState>((set) => ({
-	versions: { account: 0, templates: 0 },
-	bump(topic) {
-		set((state) => ({
-			versions: { ...state.versions, [topic]: state.versions[topic] + 1 },
-		}))
-	},
-}))
+const [versions, setVersions] = createStore<Record<Topic, number>>({
+	account: 0,
+	templates: 0,
+})
+
+export { versions }
+
+export const bump = (topic: Topic) => setVersions(topic, (v) => v + 1)

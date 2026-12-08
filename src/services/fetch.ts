@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "./toast"
 
 export function getUrl(path: string, isWebsocket = false) {
 	if (import.meta.env.DEV) {

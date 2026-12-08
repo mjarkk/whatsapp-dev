@@ -3,6 +3,7 @@ package webhook
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -13,12 +14,20 @@ import (
 
 type M map[string]any
 
-// Deliver posts one signed payload to the app; tests swap it to capture payloads.
-var Deliver = makeWebhookRequestWithRandomForcedRetries
+// Deliver posts one signed payload to the app, retrying failures as Meta does; tests swap it to capture payloads.
+var Deliver = makeWebhookRequestWithJitter
+
+// ForcedRedeliveries makes some delivered webhooks arrive again, as Meta's do; tests turn it off to see each webhook once.
+var ForcedRedeliveries = true
+
+type heldDelivery struct {
+	id      uint64
+	payload []byte
+}
 
 var (
 	heldLock sync.Mutex
-	held     [][]byte
+	held     []heldDelivery
 )
 
 // SetMetaUnreachable holds webhooks while Meta is "down" and delivers the held ones, in order, once it is back.
@@ -31,11 +40,12 @@ func SetMetaUnreachable(unreachable bool) {
 		return
 	}
 
-	payloads := held
+	release := held
 	held = nil
 	go func() {
-		for _, payload := range payloads {
-			logDeliveryErr(Deliver(payload))
+		for _, h := range release {
+			updateDelivery(h.id, DeliverySending, nil)
+			finishDelivery(h.id, Deliver(h.payload))
 		}
 	}()
 }
@@ -52,21 +62,50 @@ func logDeliveryErr(err error) {
 	}
 }
 
-func deliver(payload []byte, awaitResponse bool) error {
+func deliver(field string, value M, payload []byte, awaitResponse bool) error {
 	heldLock.Lock()
 	if state.MetaUnreachable.Get() {
-		held = append(held, payload)
+		id := recordDelivery(field, value, payload, DeliveryHeld)
+		held = append(held, heldDelivery{id: id, payload: payload})
 		heldLock.Unlock()
 		websocket.SendJSON(M{"type": "account"})
 		return nil
 	}
 	heldLock.Unlock()
 
-	if awaitResponse {
-		return Deliver(payload)
+	attempt := func() error {
+		id := recordDelivery(field, value, payload, DeliverySending)
+		err := Deliver(payload)
+		finishDelivery(id, err)
+		return err
 	}
-	go func() { logDeliveryErr(Deliver(payload)) }()
-	return nil
+	if !awaitResponse {
+		go func() {
+			if attempt() == nil {
+				redeliverSometimes(attempt)
+			}
+		}()
+		return nil
+	}
+	err := attempt()
+	if err == nil {
+		go redeliverSometimes(attempt)
+	}
+	return err
+}
+
+// redeliverSometimes sends about 20% of delivered webhooks again and 2% a third time, like Meta,
+// because apps that do not deduplicate break on it. Each redelivery is its own log entry.
+func redeliverSometimes(attempt func() error) {
+	if !ForcedRedeliveries || rand.Intn(100) > 20 {
+		return
+	}
+	time.Sleep(time.Duration(rand.Int63n(int64(time.Second * 10))))
+	if attempt() != nil || rand.Intn(100) > 10 {
+		return
+	}
+	time.Sleep(time.Duration(rand.Int63n(int64(time.Minute))))
+	attempt()
 }
 
 // entry.time is only part of account_update payloads in Meta's examples.
@@ -85,7 +124,7 @@ func send(entryID string, withTime bool, field string, value M, awaitResponse bo
 	if err != nil {
 		return err
 	}
-	return deliver(payload, awaitResponse)
+	return deliver(field, value, payload, awaitResponse)
 }
 
 // sendForNumber drops the webhook once the business disconnected the number: Meta stops sending its traffic to the app.

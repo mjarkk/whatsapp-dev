@@ -28,3 +28,7 @@ func Test(c *fiber.Ctx) error {
 
 	return c.JSON(true)
 }
+
+func Index(c *fiber.Ctx) error {
+	return c.JSON(webhook.Deliveries())
+}

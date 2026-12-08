@@ -1,5 +1,5 @@
+import { createStore, reconcile } from "solid-js/store"
 import { DBModel } from "@/lib/types"
-import { create } from "zustand"
 import { fetch } from "./fetch"
 
 export interface State {
@@ -8,6 +8,7 @@ export interface State {
 	phoneNumber: string
 	phoneNumberID: string
 	webhookURL: string
+	webhookVerifyToken: string
 	appID: string
 	wabaID: string
 	businessID: string
@@ -48,90 +49,69 @@ export interface MessageButton extends DBModel {
 	payload: string
 }
 
-interface ConversationsState {
-	conversations: Array<Conversation>
-	setConversations: (conversations: Array<Conversation>) => void
-	newConversation: (conversation: Conversation) => void
-	updateConversation: (conversation: Conversation) => void
-	addMessage: (message: Message) => void
-	reload: () => Promise<void>
+const [info, setInfo] = createStore<State>({
+	graphToken: "",
+	appSecret: "",
+	phoneNumber: "",
+	phoneNumberID: "",
+	webhookURL: "",
+	webhookVerifyToken: "",
+	appID: "",
+	wabaID: "",
+	businessID: "",
+	displayName: "",
+})
+
+export { info }
+
+export async function loadInfo() {
+	const response = await fetch("/api/info")
+	setInfo(await response.json())
 }
 
-export const useConversationsStore = create<ConversationsState>((set) => ({
+const [store, setStore] = createStore<{ conversations: Array<Conversation> }>({
 	conversations: [],
-	setConversations(conversations) {
-		set((state) => ({ ...state, conversations }))
-	},
-	newConversation(conversation) {
-		set((state) => {
-			for (let idx = 0; idx < state.conversations.length; idx++) {
-				const conversationNeedle = state.conversations[idx]
+})
 
-				if (conversation.phoneNumberId === conversationNeedle.phoneNumberId) {
-					const conversations = [...state.conversations]
-					conversations[idx] = conversation
-					return {
-						...state,
-						conversations,
-					}
-				}
-			}
+export const conversations = () => store.conversations
 
-			return {
-				...state,
-				conversations: [...state.conversations, conversation],
-			}
-		})
-	},
-	updateConversation(conversation) {
-		set((state) => {
-			const conversations = [...state.conversations]
-			for (let idx = 0; idx < conversations.length; idx++) {
-				if (conversations[idx].ID === conversation.ID) {
-					conversations[idx] = conversation
-					break
-				}
-			}
+export async function reloadConversations() {
+	const response = await fetch("/api/conversations")
+	const list: Array<Conversation> = await response.json()
+	setStore("conversations", reconcile(list, { key: "ID" }))
+}
 
-			return {
-				...state,
-				conversations,
-			}
-		})
-	},
-	async reload() {
-		const response = await fetch("/api/conversations")
-		const conversations = await response.json()
-		set((state) => ({ ...state, conversations }))
-	},
-	addMessage(message) {
-		const known = useConversationsStore
-			.getState()
-			.conversations.some((c) => c.ID === message.conversationId)
-		if (!known) {
-			// A template to a new number starts a conversation the UI has not seen yet.
-			useConversationsStore.getState().reload()
-			return
-		}
+export function upsertConversation(conversation: Conversation) {
+	const idx = store.conversations.findIndex((c) => c.ID === conversation.ID)
+	if (idx === -1) {
+		setStore("conversations", (list) => [...list, conversation])
+	} else {
+		setStore("conversations", idx, reconcile(conversation, { key: "ID" }))
+	}
+}
 
-		set((state) => {
-			const idx = state.conversations.findIndex(
-				(conversation) => conversation.ID === message.conversationId,
-			)
-			if (idx === -1) return state
+export function addMessage(message: Message) {
+	const idx = store.conversations.findIndex(
+		(c) => c.ID === message.conversationId,
+	)
+	if (idx === -1) {
+		// A template to a new number starts a conversation the UI has not seen yet.
+		reloadConversations()
+		return
+	}
 
-			const conversation = state.conversations[idx]
-			const messages = [...conversation.messages]
-			const existing = messages.findIndex((m) => m.ID === message.ID)
-			if (existing === -1) {
-				messages.push(message)
-			} else {
-				messages[existing] = { ...messages[existing], ...message }
-			}
-
-			const conversations = [...state.conversations]
-			conversations[idx] = { ...conversation, messages }
-			return { ...state, conversations }
-		})
-	},
-}))
+	const existing = store.conversations[idx].messages.findIndex(
+		(m) => m.ID === message.ID,
+	)
+	if (existing === -1) {
+		setStore("conversations", idx, "messages", (messages) => [
+			...messages,
+			message,
+		])
+	} else {
+		setStore("conversations", idx, "messages", existing, (m) => ({
+			...m,
+			...message,
+		}))
+	}
+}

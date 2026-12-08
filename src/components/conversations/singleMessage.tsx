@@ -1,143 +1,200 @@
-import {
-	MessageButton,
-	useConversationsStore,
-	type Message,
-} from "@/services/state"
-import { Button } from "../ui/button"
-import { getUrl, post } from "@/services/fetch"
-
-function formatDate(date: Date) {
-	const dateFormatter = new Intl.DateTimeFormat("en-US", {
-		timeStyle: "short",
-	})
-	return dateFormatter.format(date)
-}
-
-const statusMarks: Record<string, string> = {
-	accepted: "🕓",
-	sent: "✓",
-	delivered: "✓✓",
-	read: "✓✓ read",
-	failed: "⚠ failed",
-}
+import { createEffect, For, Match, on, Show, Switch } from "solid-js"
+import { getUrl } from "@/services/fetch"
+import type { Message } from "@/services/state"
+import { formatClock, formatDay } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { createEntrance, reducedMotion } from "@/lib/motion"
+import { DocumentIcon } from "../shell/icons"
+import { quickReply } from "./actions"
 
 function mediaSrc(message: Message) {
 	return message.mediaId
 		? getUrl(`/api/media/${message.mediaId}`)
-		: (message.mediaLink ?? undefined)
+		: message.mediaLink ?? undefined
 }
 
-function Media({ message }: { message: Message }) {
-	const src = mediaSrc(message)
-	if (message.type === "image") {
-		return (
-			<a href={src} target="_blank" block>
-				<img src={src} alt={message.message} max-w-full max-h-60 rounded block />
-			</a>
-		)
-	}
-	if (message.type === "document") {
-		return (
-			<a href={src} target="_blank" text-blue-300 block>
-				📄 {message.filename || src || "document"}
-			</a>
-		)
-	}
-	return null
+function Media(props: { message: Message }) {
+	return (
+		<Switch>
+			<Match when={props.message.type === "image"}>
+				<a
+					href={mediaSrc(props.message)}
+					target="_blank"
+					class="block -mx-1 -mt-0.5 mb-1"
+				>
+					<img
+						src={mediaSrc(props.message)}
+						alt={props.message.message || "Image"}
+						class="block max-w-full max-h-60 rounded-md"
+					/>
+				</a>
+			</Match>
+			<Match when={props.message.type === "document"}>
+				<a
+					href={mediaSrc(props.message)}
+					target="_blank"
+					class="flex items-center gap-2.5 p-2 mb-1 rounded-lg bg-black/5 text-stone-900 no-underline"
+				>
+					<DocumentIcon size={20} />
+					<span class="truncate">
+						{props.message.filename || mediaSrc(props.message) || "document"}
+					</span>
+				</a>
+			</Match>
+		</Switch>
+	)
 }
 
-export function ShowMessage({ message }: { message: Message }) {
-	const { updateConversation } = useConversationsStore()
-
-	const buttonReply = async (button: MessageButton) => {
-		const response = await post(
-			`/api/conversations/${message.conversationId}/btnQuickReply/${button.ID}`,
-			{},
-		)
-		updateConversation(await response.json())
-	}
+// Seen from the customer's phone: "out" is what the customer wrote, so it sits on the right.
+export function ShowMessage(props: {
+	message: Message
+	interactive?: boolean
+	class?: string
+}) {
+	const mine = () => props.message.direction === "out"
+	const failed = () => props.message.status === "failed"
 
 	return (
 		<div
-			p-2
-			flex
-			flex-col
-			items={message.direction === "out" ? "start" : "end"}
+			class={cn("flex flex-col gap-1", mine() ? "items-end" : "items-start")}
 		>
 			<div
-				style={{ maxWidth: "70%" }}
-				inline-block
-				py-1
-				px-2
-				bg-zinc-800
-				rounded
+				class={cn(
+					"max-w-[85%] md:max-w-[260px] rounded-[10px] overflow-hidden",
+					mine()
+						? "bg-bubble origin-bottom-right"
+						: "bg-white origin-bottom-left",
+					props.class,
+				)}
 			>
-				{message.source === "business_app" ? (
-					<div text-xs text-green-400>
-						via WhatsApp Business app
-					</div>
-				) : undefined}
-				<Media message={message} />
-				{message.headerMessage ? (
-					<div font-bold>
-						<Formatted text={message.headerMessage} />
-					</div>
-				) : undefined}
-				<div>
-					<span text-xs>{formatDate(new Date(message.timestamp * 1000))} - </span>
-					{message.message
-						.trim()
-						.split("\n")
-						.map((line) => line.trim())
-						.map((line, index) => (
-							<span key={index}>
-								{index > 0 ? <br /> : undefined}
-								<Formatted text={line} />
+				<div class="px-2.5 py-1.5">
+					<Show when={props.message.source === "business_app"}>
+						<div class="text-[11px] font-semibold text-stone-600 mb-0.5">
+							Sent from the Business app
+						</div>
+					</Show>
+					<Media message={props.message} />
+					<Show when={props.message.headerMessage}>
+						<div class="font-semibold">
+							<Formatted text={props.message.headerMessage} />
+						</div>
+					</Show>
+					<Show when={props.message.message}>
+						<div class="leading-snug break-words">
+							<For each={props.message.message.trim().split("\n")}>
+								{(line, index) => (
+									<>
+										<Show when={index() > 0}>
+											<br />
+										</Show>
+										<Formatted text={line.trim()} />
+									</>
+								)}
+							</For>
+						</div>
+					</Show>
+					<Show when={props.message.footerMessage}>
+						<div class="text-[11px] text-stone-600 mt-0.5">
+							<Formatted text={props.message.footerMessage} />
+						</div>
+					</Show>
+					<div class="text-[10px] text-stone-600 text-right mt-0.5">
+						{formatClock(props.message.timestamp)}
+						<Show when={!mine() && props.message.status}>
+							<span
+								class={cn(
+									"ml-1 transition-colors",
+									failed() && "text-red-700 font-semibold",
+								)}
+							>
+								· {props.message.status}
 							</span>
-						))}
+						</Show>
+					</div>
+					<Show when={failed() && props.message.statusError}>
+						<div class="text-[11px] text-red-700 mt-0.5">
+							{props.message.statusError}
+						</div>
+					</Show>
 				</div>
-				{message.footerMessage ? (
-					<div font-bold text-sm text-zinc-400 mt-1>
-						<Formatted text={message.footerMessage} />
-					</div>
-				) : undefined}
-				{message.direction === "in" && message.status ? (
-					<div
-						text-xs
-						text-right
-						className={
-							message.status === "failed"
-								? "text-red-400"
-								: message.status === "read"
-									? "text-sky-400"
-									: "text-zinc-400"
-						}
-					>
-						{statusMarks[message.status]}
-						{message.statusError ? ` ${message.statusError}` : ""}
-					</div>
-				) : undefined}
-			</div>
-			{message.buttons?.length ? (
-				<div
-					flex
-					gap-2
-					flex-wrap
-					mt-2
-					style={{ maxWidth: "70%" }}
-					justify="end"
-				>
-					{message.buttons.map((btn) => (
-						<Button
-							onClick={() => buttonReply(btn)}
-							key={btn.ID}
-							variant="secondary"
+				<For each={props.message.buttons ?? []}>
+					{(btn) => (
+						<button
+							type="button"
+							disabled={props.interactive === false}
+							onClick={() => quickReply(props.message.conversationId, btn.ID)}
+							class="block w-full h-8.5 border-t border-[#ede7dd] bg-white text-teal-700 font-medium cursor-pointer hover:bg-paper active:transform-none disabled:cursor-default disabled:hover:bg-white"
 						>
 							{btn.text}
-						</Button>
-					))}
-				</div>
-			) : undefined}
+						</button>
+					)}
+				</For>
+			</div>
+		</div>
+	)
+}
+
+export function MessageList(props: {
+	messages: Array<Message>
+	interactive?: boolean
+}) {
+	let list!: HTMLDivElement
+	let rendered = 0
+	const enter = createEntrance("anim-bubble")
+
+	createEffect(
+		on(
+			() => props.messages.length,
+			(count) => {
+				// scrollIntoView would also scroll the page around the phone.
+				list.scrollTo({
+					top: list.scrollHeight,
+					behavior: rendered > 0 && !reducedMotion() ? "smooth" : "instant",
+				})
+				rendered = count
+			},
+		),
+	)
+
+	const startsDay = (index: number) =>
+		index === 0 ||
+		formatDay(props.messages[index - 1].timestamp) !==
+			formatDay(props.messages[index].timestamp)
+
+	return (
+		<div
+			ref={list}
+			class="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 flex flex-col gap-2"
+		>
+			<Show when={props.messages.length === 0}>
+				<p class="m-auto text-center text-[13px] text-stone-600">
+					No messages yet.
+				</p>
+			</Show>
+			<For each={props.messages}>
+				{(message, index) => {
+					const entrance = enter()
+					return (
+						<>
+							<Show when={startsDay(index())}>
+								<div
+									class={cn(
+										"self-center text-[11px] px-2.5 py-0.5 rounded-lg bg-amber-100 text-stone-600",
+										entrance && "anim-fade-in",
+									)}
+								>
+									{formatDay(message.timestamp)}
+								</div>
+							</Show>
+							<ShowMessage
+								message={message}
+								interactive={props.interactive}
+								class={entrance}
+							/>
+						</>
+					)
+				}}
+			</For>
 		</div>
 	)
 }
@@ -146,21 +203,19 @@ function isSpace(c: string): boolean {
 	return c === " " || c === "\n"
 }
 
-function Formatted({ text }: { text: string }) {
+function formattedParts(text: string) {
 	const parts = [{ bold: false, italic: false, text: "" }]
 	for (let idx = 0; idx < text.length; idx++) {
 		const c = text[idx]
 		const part = parts[parts.length - 1]
 		if (c == "_") {
 			if (part.italic) {
-				// Check if previous part was not a space
 				const prevC = text[idx - 1]
 				if (!isSpace(prevC) && prevC !== "_") {
 					parts.push({ ...part, italic: false, text: "" })
 					continue
 				}
 			} else {
-				// Check if the next character is not a space
 				const nextC = text[idx + 1]
 				if (!isSpace(nextC) && nextC !== "_") {
 					parts.push({ ...part, italic: true, text: "" })
@@ -169,14 +224,12 @@ function Formatted({ text }: { text: string }) {
 			}
 		} else if (c == "*") {
 			if (part.bold) {
-				// Check if previous part was not a space
 				const prevC = text[idx - 1]
 				if (!isSpace(prevC) && prevC !== "*") {
 					parts.push({ ...part, bold: false, text: "" })
 					continue
 				}
 			} else {
-				// Check if the next character is not a space
 				const nextC = text[idx + 1]
 				if (!isSpace(nextC) && nextC !== "*") {
 					parts.push({ ...part, bold: true, text: "" })
@@ -196,16 +249,22 @@ function Formatted({ text }: { text: string }) {
 		lastPart.bold = false
 		lastPart.text = "*" + lastPart.text
 	}
+	return parts
+}
 
-	return parts.map((el, idx) => (
-		<span
-			key={idx}
-			style={{
-				fontWeight: el.bold ? 600 : 400,
-				fontStyle: el.italic ? "italic" : "normal",
-			}}
-		>
-			{el.text}
-		</span>
-	))
+function Formatted(props: { text: string }) {
+	return (
+		<For each={formattedParts(props.text)}>
+			{(el) => (
+				<span
+					style={{
+						"font-weight": el.bold ? 600 : 400,
+						"font-style": el.italic ? "italic" : "normal",
+					}}
+				>
+					{el.text}
+				</span>
+			)}
+		</For>
+	)
 }

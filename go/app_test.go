@@ -40,6 +40,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	webhook.ForcedRedeliveries = false
 	webhook.Deliver = func(payload []byte) error {
 		data := map[string]any{}
 		if err := json.Unmarshal(payload, &data); err != nil {
@@ -707,5 +708,50 @@ func TestGraphAuth(t *testing.T) {
 	resp, _ := e.app.Test(req)
 	if resp.StatusCode == http.StatusOK {
 		t.Error("v9.0 is accepted")
+	}
+}
+
+func (e *testEnv) deliveriesFor(phoneNumber string, after uint64) []webhook.Delivery {
+	e.t.Helper()
+	_, _, raw := e.do("GET", "/api/webhooks", nil)
+	all := []webhook.Delivery{}
+	if err := json.Unmarshal(raw, &all); err != nil {
+		e.t.Fatal(err)
+	}
+	matching := []webhook.Delivery{}
+	for _, d := range all {
+		if d.ID > after && d.PhoneNumber == phoneNumber {
+			matching = append(matching, d)
+		}
+	}
+	return matching
+}
+
+func TestWebhookDeliveryLogFollowsHeldWebhooks(t *testing.T) {
+	env := setup(t)
+	before := uint64(0)
+	if all := webhook.Deliveries(); len(all) > 0 {
+		before = all[len(all)-1].ID
+	}
+
+	env.do("POST", "/api/account/meta-unreachable", map[string]bool{"unreachable": true})
+	env.newConversation("Hi there")
+	held := env.deliveriesFor(testCustomer, before)
+	if len(held) != 1 || held[0].Kind != "messages · text" || held[0].Status != webhook.DeliveryHeld {
+		t.Fatalf("expected one held text message webhook, got %+v", held)
+	}
+
+	env.do("POST", "/api/account/meta-unreachable", map[string]bool{"unreachable": false})
+	env.webhook("messages")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		got := env.deliveriesFor(testCustomer, before)
+		if len(got) == 1 && got[0].Status == webhook.DeliveryDelivered {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("held webhook was not marked delivered: %+v", got)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
