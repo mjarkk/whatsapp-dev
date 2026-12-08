@@ -1,10 +1,11 @@
 # The frontend build output is platform independent, so build it once natively
 FROM --platform=$BUILDPLATFORM node:24-slim AS frontend
 
-COPY . /app
 WORKDIR /app
-
-RUN npm ci && npm run build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
 
 # Cross compile on the build platform instead of emulating the target
 FROM --platform=$BUILDPLATFORM golang:1.27 AS backend
@@ -27,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
 
 FROM scratch
 
-# Needed for https webhook URLs and SMTP over TLS
+# Needed for https webhook URLs
 COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=backend /app /usr/bin/app
 
