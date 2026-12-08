@@ -78,6 +78,7 @@ func apiRoutes(r fiber.Router) {
 
 	r.Get("/account", account.Get)
 	r.Post("/account/disconnect", account.Disconnect)
+	r.Post("/account/offboard", account.Offboard)
 	r.Post("/account/reconnect", account.Reconnect)
 	r.Post("/account/meta-unreachable", account.SetMetaUnreachable)
 

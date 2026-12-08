@@ -1,4 +1,5 @@
 import type { Conversation, Message } from "@/services/state"
+import { account } from "@/services/account"
 
 export const DEFAULT_PROFILE_NAME = "Jhon doe"
 
@@ -17,13 +18,17 @@ export function lastActivity(c: Conversation) {
 
 const DAY = 24 * 60 * 60
 
-// windowOpen mirrors the server: free-form messages are allowed for 24 hours after the customer last wrote.
+// windowOpen mirrors delivery.WindowOpen on the server.
 export function windowOpen(c: Conversation, now = Date.now() / 1000) {
 	let last = 0
 	for (const m of c.messages) {
 		if (m.direction === "out" && m.timestamp > last) last = m.timestamp
 	}
-	return last > 0 && now - last < DAY
+	const onboardedAt = account()?.account.onboardedAt
+	const since = onboardedAt
+		? Math.floor(new Date(onboardedAt).getTime() / 1000)
+		: 0
+	return last > 0 && last >= since && now - last < DAY
 }
 
 export function messagePreview(m: Message) {

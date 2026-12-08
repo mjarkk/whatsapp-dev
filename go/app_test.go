@@ -195,6 +195,15 @@ func (e *testEnv) newConversation(message string) map[string]any {
 	return conversation
 }
 
+// onboard finishes Embedded Signup and returns the business token.
+func (e *testEnv) onboard() string {
+	e.t.Helper()
+	_, completed, _ := e.do("POST", "/whatsapp-dev/signup/complete", map[string]any{"client_id": testAppID})
+	e.webhook("account_update")
+	_, token, _ := e.do("GET", "/v21.0/oauth/access_token?client_id="+testAppID+"&client_secret="+testSecret+"&code="+url.QueryEscape(completed["code"].(string)), nil)
+	return token["access_token"].(string)
+}
+
 func (e *testEnv) sendText(token, body string) (int, map[string]any) {
 	return e.graph("POST", "/v21.0/"+testPhoneID+"/messages", map[string]any{
 		"messaging_product": "whatsapp",
@@ -384,10 +393,7 @@ func TestEmbeddedSignupRedirectFlow(t *testing.T) {
 
 func TestDebugToken(t *testing.T) {
 	e := setup(t)
-	_, completed, _ := e.do("POST", "/whatsapp-dev/signup/complete", map[string]any{"client_id": testAppID})
-	e.webhook("account_update")
-	_, token, _ := e.do("GET", "/v24.0/oauth/access_token?client_id="+testAppID+"&client_secret="+testSecret+"&code="+url.QueryEscape(completed["code"].(string)), nil)
-	businessToken := token["access_token"].(string)
+	businessToken := e.onboard()
 	appToken := url.QueryEscape(testAppID + "|" + testSecret)
 	debug := func(input, accessToken string) (int, map[string]any) {
 		status, body, _ := e.do("GET", "/v24.0/debug_token?input_token="+url.QueryEscape(input)+"&access_token="+accessToken, nil)
@@ -430,10 +436,7 @@ func TestDebugToken(t *testing.T) {
 
 func TestDisconnectRevokesTokensAndStopsTheNumber(t *testing.T) {
 	e := setup(t)
-	_, completed, _ := e.do("POST", "/whatsapp-dev/signup/complete", map[string]any{"client_id": testAppID})
-	e.webhook("account_update")
-	_, token, _ := e.do("GET", "/v21.0/oauth/access_token?client_id="+testAppID+"&client_secret="+testSecret+"&code="+url.QueryEscape(completed["code"].(string)), nil)
-	businessToken := token["access_token"].(string)
+	businessToken := e.onboard()
 	e.newConversation("Hallo")
 	e.webhook("messages")
 
@@ -462,7 +465,55 @@ func TestDisconnectRevokesTokensAndStopsTheNumber(t *testing.T) {
 	if e.webhook("account_update")["event"] != "PARTNER_ADDED" {
 		t.Error("reconnect did not send PARTNER_ADDED")
 	}
+	e.noWebhook(200 * time.Millisecond)
 	status, _ = e.sendText(testToken, "Hoi")
+	if status != 200 {
+		t.Errorf("send after reconnect: %d", status)
+	}
+}
+
+func TestDeviceChangeOffboardsUntilTheBusinessOnboardsAgain(t *testing.T) {
+	e := setup(t)
+	businessToken := e.onboard()
+	e.newConversation("Hallo")
+	e.webhook("messages")
+
+	status, account, _ := e.do("POST", "/api/account/offboard", nil)
+	if status != 200 || account["disconnected"] != true || get(account, "account", "disconnectedEvent") != "ACCOUNT_OFFBOARDED" {
+		t.Fatalf("offboard: %d %v", status, account)
+	}
+	offboarded := e.webhook("account_update")
+	if offboarded["event"] != "ACCOUNT_OFFBOARDED" || offboarded["_entry_id"] != testWabaID || len(offboarded) != 2 {
+		t.Errorf("ACCOUNT_OFFBOARDED = %v, want only the event, under the WABA id", offboarded)
+	}
+
+	for _, token := range []string{businessToken, testToken} {
+		status, body := e.sendText(token, "Hoi")
+		if status != 400 || get(body, "error", "code") != float64(133010) {
+			t.Errorf("send while offboarded: %d %v", status, body)
+		}
+	}
+	_, debugged, _ := e.do("GET", "/v24.0/debug_token?input_token="+url.QueryEscape(businessToken)+"&access_token="+url.QueryEscape(testAppID+"|"+testSecret), nil)
+	if get(debugged, "data", "is_valid") != true {
+		t.Errorf("business token while offboarded: %v", debugged)
+	}
+	e.do("POST", "/api/conversations", map[string]string{"phoneNumber": testCustomer, "message": "hallo?"})
+	e.noWebhook(200 * time.Millisecond)
+
+	e.do("POST", "/api/account/reconnect", nil)
+	events := map[any]map[string]any{}
+	for range 2 {
+		value := e.webhook("account_update")
+		events[value["event"]] = value
+	}
+	if reconnected := events["ACCOUNT_RECONNECTED"]; reconnected == nil || reconnected["_entry_id"] != testWabaID || len(reconnected) != 2 || events["PARTNER_ADDED"] == nil {
+		t.Errorf("onboarding after ACCOUNT_OFFBOARDED sent %v, want ACCOUNT_RECONNECTED and PARTNER_ADDED", events)
+	}
+	_, account, _ = e.do("GET", "/api/account", nil)
+	if account["disconnected"] != false || get(account, "account", "disconnectedEvent") != "" {
+		t.Errorf("account after reconnect = %v", account)
+	}
+	status, _ = e.sendText(businessToken, "Hoi")
 	if status != 200 {
 		t.Errorf("send after reconnect: %d", status)
 	}
@@ -674,6 +725,76 @@ func TestStatusesWindowAndFailures(t *testing.T) {
 	failed = get(e.webhook("messages"), "statuses", 0).(map[string]any)
 	if failed["status"] != "failed" || get(failed, "errors", 0, "code") != float64(131026) {
 		t.Errorf("fail switch: %v", failed)
+	}
+}
+
+func TestWindowOpensOnlyForMessagesAfterOnboarding(t *testing.T) {
+	e := setup(t)
+	conversation := e.newConversation("Hallo, nog van voor de koppeling")
+	e.webhook("messages")
+	id := fmt.Sprint(conversation["ID"])
+	replyStatus := func() map[string]any {
+		t.Helper()
+		_, sent := e.sendText(testToken, "Hoi Sanne!")
+		for {
+			statuses, _ := e.webhook("messages")["statuses"].([]any)
+			if len(statuses) > 0 && get(statuses, 0, "id") == get(sent, "messages", 0, "id") {
+				return statuses[0].(map[string]any)
+			}
+		}
+	}
+
+	if s := replyStatus(); s["status"] != "sent" {
+		t.Errorf("never onboarded, every customer message counts: %v", s)
+	}
+
+	e.do("POST", "/api/conversations/"+id+"/age", map[string]int{"hours": 1})
+	e.onboard()
+	if s := replyStatus(); s["status"] != "failed" || get(s, "errors", 0, "code") != float64(131047) {
+		t.Errorf("customer wrote an hour before onboarding: %v", s)
+	}
+
+	e.do("POST", "/api/conversations/"+id, map[string]string{"message": "en nu na de koppeling"})
+	e.webhook("messages")
+	if s := replyStatus(); s["status"] != "sent" {
+		t.Errorf("customer wrote after onboarding: %v", s)
+	}
+}
+
+func TestTemplateTextParamsRefuseNewlinesTabsAndSpaceRuns(t *testing.T) {
+	e := setup(t)
+	e.do("POST", "/api/templates", map[string]any{"name": "dress_ready", "header": "Order {{1}}", "body": "Hoi {{1}}, je jurk is klaar."})
+	send := func(header, body string) (int, map[string]any) {
+		return e.graph("POST", "/v21.0/"+testPhoneID+"/messages", map[string]any{
+			"messaging_product": "whatsapp",
+			"to":                testCustomer,
+			"type":              "template",
+			"template": map[string]any{
+				"name":     "dress_ready",
+				"language": map[string]string{"code": "nl"},
+				"components": []map[string]any{
+					{"type": "header", "parameters": []map[string]string{{"type": "text", "text": header}}},
+					{"type": "body", "parameters": []map[string]string{{"type": "text", "text": body}}},
+				},
+			},
+		}, testToken)
+	}
+
+	for _, params := range [][2]string{
+		{"A12", "Sanne\nde Vries"},
+		{"A12", "Sanne\tde Vries"},
+		{"A12", "Sanne     de Vries"},
+		{"A\n12", "Sanne"},
+	} {
+		status, body := send(params[0], params[1])
+		if status != 400 || get(body, "error", "code") != float64(132018) ||
+			get(body, "error", "message") != "(#132018) There was an issue with the parameters in your template." ||
+			get(body, "error", "error_data", "details") != "Param text cannot have new-line/tab characters or more than 4 consecutive spaces" {
+			t.Errorf("header %q, body %q: %d %v", params[0], params[1], status, body)
+		}
+	}
+	if status, body := send("A12", "Sanne    de Vries"); status != 200 {
+		t.Errorf("four spaces in a row: %d %v", status, body)
 	}
 }
 

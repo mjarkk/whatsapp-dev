@@ -42,6 +42,14 @@ func Disconnect(c *fiber.Ctx) error {
 	return Get(c)
 }
 
+func Offboard(c *fiber.Ctx) error {
+	err := onboarding.Offboard()
+	if err != nil {
+		return err
+	}
+	return Get(c)
+}
+
 func Reconnect(c *fiber.Ctx) error {
 	err := onboarding.Onboard(true)
 	if err != nil {

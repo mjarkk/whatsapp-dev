@@ -17,6 +17,9 @@ type Account struct {
 	HistorySyncedAt    *time.Time `json:"historySyncedAt"`
 	StateSyncedAt      *time.Time `json:"stateSyncedAt"`
 	DisconnectedReason string     `json:"disconnectedReason"`
+	// DisconnectedEvent is the account_update event the app got: PARTNER_REMOVED or ACCOUNT_OFFBOARDED.
+	// Empty on accounts disconnected before it existed, which were all PARTNER_REMOVED.
+	DisconnectedEvent string `json:"disconnectedEvent"`
 }
 
 func (a *Account) Disconnected() bool {
