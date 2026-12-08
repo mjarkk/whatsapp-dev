@@ -1,29 +1,14 @@
-import { createEffect, createSignal, For, on, Show, type JSX } from "solid-js"
-import { fetch, post } from "@/services/fetch"
+import { createSignal, For, Show, type JSX } from "solid-js"
+import { post } from "@/services/fetch"
 import { toast } from "@/services/toast"
 import { info } from "@/services/state"
-import { versions } from "@/services/events"
+import { account as data, setAccount as setData } from "@/services/account"
 import { displayNumber, formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { reducedMotion } from "@/lib/motion"
 import { Sidebar, SidebarHeader, Switch } from "../shell/nav"
 import { CopyIcon, ExternalIcon } from "../shell/icons"
 import { DeliveryList } from "../conversations/webhooks"
-
-interface AccountResponse {
-	account: {
-		onboardedAt: string | null
-		disconnectedAt: string | null
-		subscribedAt: string | null
-		shareHistory: boolean
-		historySyncedAt: string | null
-		stateSyncedAt: string | null
-		disconnectedReason: string
-	}
-	disconnected: boolean
-	metaUnreachable: boolean
-	heldWebhooks: number
-}
 
 const disconnectReasons: Array<[string, string]> = [
 	["", "Business tapped Disconnect in the WhatsApp Business app"],
@@ -35,18 +20,13 @@ const disconnectReasons: Array<[string, string]> = [
 	["BUSINESS_DOWNGRADE", "Number moved to the consumer WhatsApp app"],
 ]
 
+const OFFBOARDED = "ACCOUNT_OFFBOARDED"
+
 const card = "rounded-2xl bg-white border border-line p-5 scroll-mt-6"
 
 export function Account() {
-	const [data, setData] = createSignal<AccountResponse>()
 	const [reason, setReason] = createSignal("")
 	const [reveal, setReveal] = createSignal(false)
-
-	const load = async () => {
-		const response = await fetch("/api/account")
-		setData(await response.json())
-	}
-	createEffect(on(() => versions.account, load))
 
 	const act = async (path: string, body: object = {}) => {
 		const response = await post(path, body)
@@ -66,7 +46,14 @@ export function Account() {
 
 	const account = () => data()?.account
 	const connected = () => !data()?.disconnected
+	const offboarded = () => account()?.disconnectedEvent === OFFBOARDED
 	const connection = () => {
+		if (offboarded()) {
+			return {
+				title: "Offboarded",
+				detail: `Since ${formatDate(account()!.disconnectedAt)} · ACCOUNT_OFFBOARDED: the business moved the WhatsApp Business app to a new phone`,
+			}
+		}
 		if (data()?.disconnected) {
 			const a = account()!
 			return {
@@ -237,17 +224,26 @@ export function Account() {
 											onChange={(e) => setReason(e.currentTarget.value)}
 											class="h-10 px-2 rounded-lg border border-field bg-white"
 										>
-											<For each={disconnectReasons}>
-												{([value, label]) => (
-													<option value={value}>{label}</option>
-												)}
-											</For>
+											<optgroup label="PARTNER_REMOVED">
+												<For each={disconnectReasons}>
+													{([value, label]) => (
+														<option value={value}>{label}</option>
+													)}
+												</For>
+											</optgroup>
+											<optgroup label="ACCOUNT_OFFBOARDED">
+												<option value={OFFBOARDED}>
+													Moved the WhatsApp Business app to a new phone
+												</option>
+											</optgroup>
 										</select>
 									</div>
 									<button
 										type="button"
 										onClick={() =>
-											act("/api/account/disconnect", { reason: reason() })
+											reason() === OFFBOARDED
+												? act("/api/account/offboard")
+												: act("/api/account/disconnect", { reason: reason() })
 										}
 										class="h-10 px-4 rounded-lg border border-red-200 bg-red-50 text-red-800 font-semibold cursor-pointer hover:bg-red-100"
 									>
@@ -258,7 +254,9 @@ export function Account() {
 						>
 							<div class="flex items-center gap-3 flex-wrap anim-fade-in">
 								<span class="flex-1 min-w-[220px]">
-									The business is disconnected. Reconnecting onboards it again.
+									{offboarded()
+										? "The business moved the WhatsApp Business app to a new phone. Reconnecting onboards it again and also sends ACCOUNT_RECONNECTED."
+										: "The business is disconnected. Reconnecting onboards it again."}
 								</span>
 								<button
 									type="button"

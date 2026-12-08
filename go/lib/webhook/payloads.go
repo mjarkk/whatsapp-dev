@@ -391,6 +391,13 @@ func NotifyPartnerEvent(event string, disconnection *Disconnection) error {
 	return send(state.PartnerBusinessID.Get(), true, "account_update", value, false)
 }
 
+// NotifyAccountEvent sends ACCOUNT_OFFBOARDED or ACCOUNT_RECONNECTED. Unlike the partner events their
+// entry id is the WABA and the value holds nothing but the event.
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update
+func NotifyAccountEvent(event string) error {
+	return send(state.WabaID.Get(), true, "account_update", M{"event": event}, false)
+}
+
 // NotifyTemplateStatus https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/message_template_status_update
 func NotifyTemplateStatus(template models.Template) error {
 	reason := template.RejectedReason

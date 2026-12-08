@@ -84,8 +84,8 @@ Webhooks are signed with the app secret (`X-Hub-Signature-256`) and keep the exi
 Notable behaviour:
 
 - Every outgoing message gets `sent`, `delivered` and `read` statuses two seconds apart. `sent` carries `pricing`; the `conversation` object is left out, as Meta does from v24.
-- Free-form messages more than 24 hours after the customer's last message fail asynchronously with a `failed` status and error `131047`. Templates still go through.
-- Sending a template that is not `APPROVED` (or does not exist in that language) answers HTTP 404 with error `132001`. Templates created in the UI are approved straight away; templates created through Graph start `PENDING`.
+- Free-form messages fail asynchronously with a `failed` status and error `131047` more than 24 hours after the customer's last message. Once the number onboarded, only customer messages since the last onboarding count, as with [coexistence](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users); a number that never onboarded is a plain Cloud API number, where every customer message counts. Templates still go through.
+- Sending a template that is not `APPROVED` (or does not exist in that language) answers HTTP 404 with error `132001`. A header or body text parameter with a newline, a tab or more than four spaces in a row answers HTTP 400 with error `132018`. Templates created in the UI are approved straight away; templates created through Graph start `PENDING`.
 - Contacts carry a profile name, `wa_id` and a business-scoped user id (`user_id`, e.g. `NL.1234...`). Phone numbers may be written as `+31 6 12345678`.
 
 ## Embedded Signup and coexistence
@@ -109,11 +109,11 @@ An app can also send the browser to the dialog itself, as in Meta's [manual logi
 3. Exchange the code with the identical `redirect_uri`. A different or missing one fails with error 100, subcode 36008. Codes from the popup fail the same way when the exchange passes a `redirect_uri`.
 4. Find the shared WABA with `GET /v24.0/debug_token?input_token=<business token>&access_token=<app id>|<app secret>`: `data.granular_scopes[].target_ids`. A revoked or unknown token answers `is_valid: false` with the error inside `data`.
 
-`PARTNER_ADDED` (`account_update`) is sent when the signup completes. Coexistence is described in [Onboarding WhatsApp Business app users](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users).
+`PARTNER_ADDED` (`account_update`) is sent when the signup completes, together with `ACCOUNT_RECONNECTED` when the number was offboarded with `ACCOUNT_OFFBOARDED`. Coexistence is described in [Onboarding WhatsApp Business app users](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users).
 
 ## Simulating things in the web UI
 
-- **Meta panel**: disconnect the account with a reason (sends `account_update` `PARTNER_REMOVED`, revokes the business tokens (error `190`) and makes sends with the static token fail with `133010`), reconnect, and the **Meta unreachable** switch (Graph answers HTTP 503 with error code 2 and webhooks are held until you switch it off, then delivered in order).
+- **Account page**: disconnect the account with a reason (sends `account_update` `PARTNER_REMOVED`, revokes the business tokens (error `190`) and makes sends with the static token fail with `133010`), or as the business moving the WhatsApp Business app to a new phone (sends `account_update` `ACCOUNT_OFFBOARDED` with only the event; tokens stay valid but sends fail with `133010`), reconnect, and the **Meta unreachable** switch (Graph answers HTTP 503 with error code 2 and webhooks are held until you switch it off, then delivered in order).
 - **Message templates**: Approve or Reject a pending template (sends `message_template_status_update`).
 - **Conversations**: start one with **+** (a random customer you can edit before it is created), delete one from its **Simulate** menu, write as the customer or as the business from the WhatsApp Business app (sends `smb_message_echoes`), send images and documents with 📎, edit the profile name, **Last message 25h ago** to close the customer service window, and **Fail outgoing (131026)** to make every message to that customer fail.
 - **Reset everything** (Account page): deletes all conversations, templates, media and the webhook log and undoes the Embedded Signup onboarding. The `hello_world` template is created again; identifiers and secrets stay.

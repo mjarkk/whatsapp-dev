@@ -18,13 +18,21 @@ var StepDelay = 2 * time.Second
 // CustomerServiceWindow is how long after the customer's last message free-form messages are allowed.
 const CustomerServiceWindow = 24 * time.Hour
 
-// WindowOpen is false when the customer never wrote or last wrote more than 24 hours ago.
+// WindowOpen is false when the customer never wrote or last wrote more than 24 hours ago. Once the
+// number onboarded, only customer messages since the last onboarding count; a number that never
+// onboarded is a plain Cloud API number, where all of them do.
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
 func WindowOpen(conversation *models.Conversation) (bool, error) {
-	last, err := conversation.LastCustomerMessageAt()
+	account, err := models.GetAccount()
 	if err != nil {
 		return false, err
 	}
-	return !last.IsZero() && time.Since(last) < CustomerServiceWindow, nil
+	last, err := conversation.LastCustomerMessageAt()
+	if err != nil || last.IsZero() || time.Since(last) >= CustomerServiceWindow {
+		return false, err
+	}
+	// Message timestamps are whole seconds.
+	return account.OnboardedAt == nil || last.Unix() >= account.OnboardedAt.Unix(), nil
 }
 
 // Track must be called for a stored message the API accepted.

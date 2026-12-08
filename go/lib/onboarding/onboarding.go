@@ -10,16 +10,19 @@ import (
 )
 
 // Onboard is what finishing Embedded Signup does: the number is connected again and the
-// one-time contacts and history syncs become available for 24 hours.
+// one-time contacts and history syncs become available for 24 hours. After an ACCOUNT_OFFBOARDED
+// Meta also sends ACCOUNT_RECONNECTED.
 func Onboard(shareHistory bool) error {
 	account, err := models.GetAccount()
 	if err != nil {
 		return err
 	}
+	reconnected := account.DisconnectedEvent == "ACCOUNT_OFFBOARDED"
 	now := time.Now()
 	account.OnboardedAt = &now
 	account.DisconnectedAt = nil
 	account.DisconnectedReason = ""
+	account.DisconnectedEvent = ""
 	account.ShareHistory = shareHistory
 	account.HistorySyncedAt = nil
 	account.StateSyncedAt = nil
@@ -29,6 +32,12 @@ func Onboard(shareHistory bool) error {
 	}
 
 	websocket.SendJSON(map[string]string{"type": "account"})
+	if reconnected {
+		err = webhook.NotifyAccountEvent("ACCOUNT_RECONNECTED")
+		if err != nil {
+			return err
+		}
+	}
 	return webhook.NotifyPartnerEvent("PARTNER_ADDED", nil)
 }
 
@@ -52,14 +61,7 @@ func Disconnect(reason string) error {
 		disconnection = &webhook.Disconnection{Reason: reason, InitiatedBy: DisconnectReasons[reason]}
 	}
 
-	account, err := models.GetAccount()
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	account.DisconnectedAt = &now
-	account.DisconnectedReason = reason
-	err = account.Save()
+	err := disconnect("PARTNER_REMOVED", reason)
 	if err != nil {
 		return err
 	}
@@ -70,4 +72,30 @@ func Disconnect(reason string) error {
 
 	websocket.SendJSON(map[string]string{"type": "account"})
 	return webhook.NotifyPartnerEvent("PARTNER_REMOVED", disconnection)
+}
+
+// Offboard is the business moving its WhatsApp Business app to a new phone, which Meta reports with
+// ACCOUNT_OFFBOARDED. Tokens stay valid because Meta does not document revoking them; phone number
+// calls fail with 133010 until the business onboards again.
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update
+func Offboard() error {
+	err := disconnect("ACCOUNT_OFFBOARDED", "")
+	if err != nil {
+		return err
+	}
+
+	websocket.SendJSON(map[string]string{"type": "account"})
+	return webhook.NotifyAccountEvent("ACCOUNT_OFFBOARDED")
+}
+
+func disconnect(event string, reason string) error {
+	account, err := models.GetAccount()
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	account.DisconnectedAt = &now
+	account.DisconnectedReason = reason
+	account.DisconnectedEvent = event
+	return account.Save()
 }

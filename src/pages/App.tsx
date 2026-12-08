@@ -1,11 +1,12 @@
-import { Match, onCleanup, onMount, Switch } from "solid-js"
+import { createEffect, Match, on, onCleanup, onMount, Switch } from "solid-js"
 import { Chats } from "@/components/conversations/chats"
 import { Templates } from "@/components/templates/templates"
 import { Account } from "@/components/account/account"
 import { ApiExamples } from "@/components/api/api"
 import { addMessage, loadInfo, reloadConversations } from "@/services/state"
 import { loadDeliveries, upsertDelivery } from "@/services/webhooks"
-import { bump } from "@/services/events"
+import { loadAccount } from "@/services/account"
+import { bump, versions } from "@/services/events"
 import { route } from "@/services/route"
 import { EventsWebsocket } from "@/services/websocket"
 
@@ -21,6 +22,9 @@ export function App() {
 		bump("account")
 		bump("templates")
 	}
+
+	// Loaded here and not on the Account page: windowOpen in the chats needs onboardedAt.
+	createEffect(on(() => versions.account, loadAccount))
 
 	onMount(() => {
 		load()

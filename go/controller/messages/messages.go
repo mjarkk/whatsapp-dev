@@ -238,24 +238,28 @@ func handleSendTemplateMessage(c *fiber.Ctx, template TemplateOptions, to *phone
 				return customError(c, "There can be at max 1 body component")
 			}
 			for j, parameter := range component.Parameters {
-				if strings.ToLower(parameter.Type) == "text" {
-					requestBodyVariables = append(requestBodyVariables, parameter.Text)
-				} else {
+				if strings.ToLower(parameter.Type) != "text" {
 					msg := fmt.Sprintf("Param template['components'][%d]['parameters'][%d]['type'] must be one of {TEXT}", idx, j)
 					return customError(c, msg)
 				}
+				if invalidParamText(parameter.Text) {
+					return errInvalidParamText.Send(c)
+				}
+				requestBodyVariables = append(requestBodyVariables, parameter.Text)
 			}
 		case "header":
 			if requestHeaderVariables != nil {
 				return customError(c, "There can be at max 1 header component")
 			}
 			for j, parameter := range component.Parameters {
-				if strings.ToLower(parameter.Type) == "text" {
-					requestHeaderVariables = append(requestHeaderVariables, parameter.Text)
-				} else {
+				if strings.ToLower(parameter.Type) != "text" {
 					msg := fmt.Sprintf("Param template['components'][%d]['parameters'][%d]['type'] must be one of {TEXT}", idx, j)
 					return customError(c, msg)
 				}
+				if invalidParamText(parameter.Text) {
+					return errInvalidParamText.Send(c)
+				}
+				requestHeaderVariables = append(requestHeaderVariables, parameter.Text)
 			}
 		}
 	}
@@ -388,6 +392,18 @@ func handleSendTemplateMessage(c *fiber.Ctx, template TemplateOptions, to *phone
 		FooterMessage: footer,
 		Buttons:       messageButtons,
 	}, strings.ToLower(msgTemplate.Category))
+}
+
+// Meta answers errInvalidParamText at send time from Graph v23.0; whatsapp-dev does on every version.
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-management
+var errInvalidParamText = graph.Error{
+	Code:    132018,
+	Message: "(#132018) There was an issue with the parameters in your template.",
+	Details: "Param text cannot have new-line/tab characters or more than 4 consecutive spaces",
+}
+
+func invalidParamText(text string) bool {
+	return strings.ContainsAny(text, "\n\t") || strings.Contains(text, "     ")
 }
 
 var customError = graph.CustomError
