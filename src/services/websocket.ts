@@ -4,9 +4,13 @@ export class EventsWebsocket {
 	private closed = false
 	private socket: WebSocket | null = null
 	private onEvent: (data: any) => void
+	private onReconnect: () => void
+	private connects = 0
 
-	constructor(onEvent: (data: any) => void) {
+	// onReconnect runs when the connection comes back; events sent while it was down are lost.
+	constructor(onEvent: (data: any) => void, onReconnect: () => void) {
 		this.onEvent = onEvent
+		this.onReconnect = onReconnect
 	}
 
 	async start() {
@@ -17,6 +21,9 @@ export class EventsWebsocket {
 		while (true) {
 			await new Promise((res) => {
 				this.socket = new WebSocket(getUrl("/api/events", true))
+				this.socket.onopen = () => {
+					if (this.connects++ > 0) this.onReconnect()
+				}
 				this.socket.onmessage = (ev) => {
 					if (this.closed) {
 						return

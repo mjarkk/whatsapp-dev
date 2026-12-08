@@ -81,36 +81,19 @@ func Validate() error {
 	)
 }
 
-func makeWebhookRequestWithRandomForcedRetries(payload []byte) error {
+// Meta's webhooks arrive after a short, varying delay.
+func makeWebhookRequestWithJitter(payload []byte) error {
 	time.Sleep(time.Duration(rand.Int63n(int64(time.Millisecond * 1500))))
-
-	err := makeWebhookRequest(payload)
-	if err != nil {
-		return err
-	}
-
-	if rand.Intn(100) > 20 {
-		return nil
-	}
-	// Yolo retry 20% of all request.
-	// Facebooks api also does this and can be a source of bugs hence why we also do this.
-
-	time.Sleep(time.Duration(rand.Int63n(int64(time.Second * 10))))
-
-	err = makeWebhookRequest(payload)
-	if err != nil {
-		return err
-	}
-
-	if rand.Intn(100) > 10 {
-		return nil
-	}
-	// Yolo retry 10% of all request (this should be 2% of the time in total).
-	// Same reason as above
-
-	time.Sleep(time.Duration(rand.Int63n(int64(time.Minute))))
-
 	return makeWebhookRequest(payload)
+}
+
+// ResponseError is an answer from the app's webhook endpoint that Meta would treat as a failed delivery.
+type ResponseError struct {
+	StatusCode int
+}
+
+func (e *ResponseError) Error() string {
+	return fmt.Sprintf("webhook answered %d %s", e.StatusCode, http.StatusText(e.StatusCode))
 }
 
 func makeWebhookRequest(payload []byte) error {
@@ -163,6 +146,7 @@ outer:
 		if resp.StatusCode < 400 {
 			return nil
 		}
+		lastErr = &ResponseError{StatusCode: resp.StatusCode}
 	}
 
 	return lastErr

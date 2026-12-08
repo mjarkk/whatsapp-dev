@@ -1,31 +1,276 @@
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-	font-family: "Roboto Slab", serif;
-	font-optical-sizing: auto;
-	font-weight: 500;
-	font-style: normal;
+:root {
+	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-h1 {
-	font-size: 2.5rem;
+html,
+body {
+	margin: 0;
+	background: #f3efe7;
+	color: #1c1917;
+	font-family: "DM Sans", system-ui, sans-serif;
+	font-size: 14px;
 }
 
-h2 {
-	font-size: 2.1rem;
+button,
+input,
+select,
+textarea {
+	font: inherit;
 }
 
-h3 {
-	font-size: 1.6rem;
+input::placeholder,
+textarea::placeholder {
+	color: #6b6459;
 }
 
-h4 {
-	font-size: 1.2rem;
+pre,
+code,
+kbd {
+	font-family: "DM Mono", ui-monospace, monospace;
 }
 
-h5 {
-	font-size: 1rem;
+/* :where keeps these below utility classes, so a component can opt out. */
+:where(a, button, input, select, textarea) {
+	transition-property: color, background-color, border-color, box-shadow,
+		opacity, transform;
+	transition-duration: 150ms;
+	transition-timing-function: ease;
+}
+
+:where(button:not(:disabled)):active {
+	transform: scale(0.96);
+}
+
+dialog {
+	opacity: 0;
+	transform: translateY(12px) scale(0.97);
+	transition:
+		opacity 180ms ease-in,
+		transform 180ms ease-in,
+		overlay 180ms allow-discrete,
+		display 180ms allow-discrete;
+}
+
+dialog[open] {
+	opacity: 1;
+	transform: none;
+	transition-duration: 240ms;
+	transition-timing-function: var(--ease-out);
+}
+
+dialog::backdrop {
+	background: rgb(28 25 23 / 0);
+	transition:
+		background-color 180ms,
+		overlay 180ms allow-discrete,
+		display 180ms allow-discrete;
+}
+
+dialog[open]::backdrop {
+	background: rgb(28 25 23 / 0.45);
+}
+
+dialog.sheet {
+	opacity: 1;
+	transform: translateY(100%);
+}
+
+dialog.sheet[open] {
+	transform: none;
+}
+
+@starting-style {
+	dialog[open] {
+		opacity: 0;
+		transform: translateY(12px) scale(0.97);
+	}
+
+	dialog.sheet[open] {
+		opacity: 1;
+		transform: translateY(100%);
+	}
+
+	dialog[open]::backdrop {
+		background: rgb(28 25 23 / 0);
+	}
+}
+
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes fade-out {
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes rise-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@keyframes bubble-in {
+	from {
+		opacity: 0;
+		transform: translateY(10px) scale(0.94);
+	}
+}
+
+@keyframes pop-in {
+	from {
+		opacity: 0;
+		transform: scale(0.4);
+	}
+}
+
+@keyframes menu-in {
+	from {
+		opacity: 0;
+		transform: translateY(-6px) scale(0.96);
+	}
+}
+
+@keyframes menu-out {
+	to {
+		opacity: 0;
+		transform: translateY(-6px) scale(0.96);
+	}
+}
+
+@keyframes toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(16px) scale(0.96);
+	}
+}
+
+@keyframes toast-out {
+	to {
+		opacity: 0;
+		transform: translateX(24px);
+	}
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.45;
+	}
+}
+
+/* Entrances only fill backwards, so a finished one no longer holds transform and :active can still scale. */
+.anim-fade-in {
+	animation: fade-in 200ms var(--ease-out) backwards;
+}
+.anim-rise {
+	animation: rise-in 280ms var(--ease-out) backwards;
+}
+.anim-bubble {
+	animation: bubble-in 280ms var(--ease-out) backwards;
+}
+.anim-pop {
+	animation: pop-in 260ms cubic-bezier(0.3, 1.5, 0.6, 1) backwards;
+}
+.anim-menu-in {
+	animation: menu-in 160ms var(--ease-out) backwards;
+}
+.anim-menu-out {
+	animation: menu-out 120ms ease-in forwards;
+}
+.anim-toast-in {
+	animation: toast-in 280ms var(--ease-out) backwards;
+}
+.anim-toast-out {
+	animation: toast-out 200ms ease-in forwards;
+}
+.anim-pulse {
+	animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Page changes run as view transitions (services/route.ts). */
+::view-transition {
+	pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 180ms;
+}
+
+@media (min-width: 768px) {
+	.vt-detail {
+		view-transition-name: detail;
+	}
+}
+
+::view-transition-old(detail) {
+	animation: fade-out 120ms ease-out both;
+}
+
+::view-transition-new(detail) {
+	animation: rise-in 260ms var(--ease-out) 40ms both;
+}
+
+@keyframes slide-from-right {
+	from {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes slide-to-right {
+	to {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes slide-from-left {
+	from {
+		transform: translateX(-25%);
+		opacity: 0.6;
+	}
+}
+
+@keyframes slide-to-left {
+	to {
+		transform: translateX(-25%);
+		opacity: 0.6;
+	}
+}
+
+/* On a phone, opening a chat or template pushes it over the list like a native app. */
+@media (max-width: 767.98px) {
+	html[data-nav]::view-transition-old(root),
+	html[data-nav]::view-transition-new(root) {
+		mix-blend-mode: normal;
+		animation-duration: 300ms;
+		animation-timing-function: var(--ease-out);
+		animation-fill-mode: both;
+	}
+	html[data-nav="forward"]::view-transition-old(root) {
+		animation-name: slide-to-left;
+	}
+	html[data-nav="forward"]::view-transition-new(root) {
+		animation-name: slide-from-right;
+	}
+	html[data-nav="back"]::view-transition-old(root) {
+		z-index: 1;
+		animation-name: slide-to-right;
+	}
+	html[data-nav="back"]::view-transition-new(root) {
+		animation-name: slide-from-left;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
 }

@@ -1,77 +1,60 @@
-import { fetch } from "@/services/fetch"
-import { Fragment, useEffect, useState } from "react"
-import { Conversations } from "@/components/conversations/conversations"
+import { Match, onCleanup, onMount, Switch } from "solid-js"
+import { Chats } from "@/components/conversations/chats"
 import { Templates } from "@/components/templates/templates"
-import { Test } from "@/components/test/test"
 import { Account } from "@/components/account/account"
-import { State, useConversationsStore } from "@/services/state"
+import { ApiExamples } from "@/components/api/api"
+import { addMessage, loadInfo, reloadConversations } from "@/services/state"
+import { loadDeliveries, upsertDelivery } from "@/services/webhooks"
+import { bump } from "@/services/events"
+import { route } from "@/services/route"
 import { EventsWebsocket } from "@/services/websocket"
-import { useEventsStore } from "@/services/events"
 
 export function App() {
-	const [state, setState] = useState<State>({
-		graphToken: "",
-		appSecret: "",
-		phoneNumber: "",
-		phoneNumberID: "",
-		webhookURL: "",
-		appID: "",
-		wabaID: "",
-		businessID: "",
-		displayName: "",
-	})
-
-	const getData = async () => {
-		const stateResponse = await fetch("/api/info")
-		setState(await stateResponse.json())
+	const load = () => {
+		loadInfo()
+		reloadConversations()
+		loadDeliveries()
 	}
 
-	useEffect(() => {
-		getData()
-	}, [])
+	onMount(() => {
+		load()
+
+		const ws = new EventsWebsocket(
+			(data) => {
+				if (data.type === "message") {
+					addMessage(data.message)
+				} else if (data.type === "webhook") {
+					upsertDelivery(data.webhook)
+				} else if (data.type === "account" || data.type === "templates") {
+					bump(data.type)
+				}
+			},
+			() => {
+				load()
+				bump("account")
+				bump("templates")
+			},
+		)
+		ws.start()
+		onCleanup(() => ws.close())
+	})
 
 	return (
-		<div>
-			<div p-5 bg-zinc-900>
-				<h1 m-0>Whatsapp Dev</h1>
-				<p m-0>
-					{state.displayName} · +{state.phoneNumber}{" "}
-					<span italic text-zinc-400>
-						(phone number id: {state.phoneNumberID}, WABA id: {state.wabaID},
-						app id: {state.appID})
-					</span>
-				</p>
-			</div>
-
-			<Account state={state} />
-
-			<Test state={state} />
-
-			<Templates />
-
-			<Conversations />
-
-			<WebsocketHandler />
+		<div class="h-[100dvh] flex overflow-hidden bg-paper text-stone-900">
+			<Switch>
+				<Match when={route().section === "chats"}>
+					<Chats selectedId={route().id} />
+				</Match>
+				<Match when={route().section === "templates"}>
+					<Templates selectedId={route().id} />
+				</Match>
+				<Match when={route().section === "account"}>
+					<Account />
+				</Match>
+				<Match when={route().section === "api"}>
+					<ApiExamples selectedId={route().id} />
+				</Match>
+			</Switch>
 		</div>
 	)
-}
-
-function WebsocketHandler() {
-	const { addMessage } = useConversationsStore()
-	const { bump } = useEventsStore()
-
-	useEffect(() => {
-		const ws = new EventsWebsocket((data) => {
-			console.log("websocket message:", data)
-			if (data.type === "message") {
-				addMessage(data.message)
-			} else if (data.type === "account" || data.type === "templates") {
-				bump(data.type)
-			}
-		})
-		ws.start()
-		return () => ws.close()
-	}, [])
-
-	return <Fragment></Fragment>
 }

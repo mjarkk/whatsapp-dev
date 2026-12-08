@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { AttributifyAttributes } from "@unocss/preset-attributify"
-
-declare module "react" {
-	interface HTMLAttributes<T> extends AttributifyAttributes {}
+// TypeScript 5.4's DOM types predate the View Transitions API.
+interface Document {
+	startViewTransition?(update: () => void): { ready: Promise<void> }
 }

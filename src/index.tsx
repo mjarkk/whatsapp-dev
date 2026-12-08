@@ -1,17 +1,18 @@
 /* @refresh reload */
-import "./theme.css"
+import "@unocss/reset/tailwind.css"
 import "./global.css"
-
 import "virtual:uno.css"
 
+import { render } from "solid-js/web"
 import { App } from "./pages/App"
-import React from "react"
-import ReactDOM from "react-dom/client"
-import { Toaster } from "@/components/ui/sonner"
+import { Toaster } from "./services/toast"
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-	<React.StrictMode>
-		<App />
-		<Toaster />
-	</React.StrictMode>,
+render(
+	() => (
+		<>
+			<App />
+			<Toaster />
+		</>
+	),
+	document.getElementById("root")!,
 )
